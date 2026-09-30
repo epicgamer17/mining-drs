@@ -6364,44 +6364,219 @@ def test_simple_kriging_block_estimation_clip_negative_weights():
     assert var_dom[0] >= 0.0
 
 
-def test_variography_stubs_raise_not_implemented():
-    """Verifies that experimental variography and model fitting function stubs raise NotImplementedError."""
-    coords = np.array([[0.0, 0.0, 0.0], [10.0, 10.0, 0.0], [20.0, 20.0, 0.0]])
+def test_calculate_experimental_semivariogram_validation_and_omnidirectional():
+    """Tests input validation and omnidirectional experimental variogram calculation."""
+    coords = np.array([[0.0, 0.0], [10.0, 0.0], [20.0, 0.0], [30.0, 0.0]])
+    grades = np.array([1.0, 2.0, 3.0, 4.0])
+
+    # Validation errors
+    with pytest.raises(ValueError, match="lag_distance must be strictly positive"):
+        calculate_experimental_semivariogram(coords=coords, grades=grades, lag_distance=-5.0, n_lags=3)
+    with pytest.raises(ValueError, match="n_lags must be >= 1"):
+        calculate_experimental_semivariogram(coords=coords, grades=grades, lag_distance=10.0, n_lags=0)
+    with pytest.raises(ValueError, match="lag_tolerance must be strictly positive"):
+        calculate_experimental_semivariogram(coords=coords, grades=grades, lag_distance=10.0, n_lags=3, lag_tolerance=-1.0)
+    with pytest.raises(ValueError, match="angular_tolerance is required when azimuth is specified"):
+        calculate_experimental_semivariogram(coords=coords, grades=grades, lag_distance=10.0, n_lags=3, azimuth=45.0, angular_tolerance=None)
+    with pytest.raises(ValueError, match="coords array must have shape"):
+        calculate_experimental_semivariogram(coords=np.array([1.0, 2.0]), grades=grades, lag_distance=10.0, n_lags=3)
+    with pytest.raises(ValueError, match=r"coords length \(4\) must match grades length \(2\)"):
+        calculate_experimental_semivariogram(coords=coords, grades=grades[:2], lag_distance=10.0, n_lags=3)
+
+    # Valid omnidirectional calculation with numpy arrays
+    df_exp = calculate_experimental_semivariogram(coords=coords, grades=grades, lag_distance=10.0, n_lags=3)
+    assert isinstance(df_exp, pd.DataFrame)
+    assert list(df_exp.columns) == ["lag_index", "nominal_lag", "average_distance", "semivariance", "covariance", "pair_count"]
+    assert len(df_exp) == 3
+    # At lag 10: pairs (0,1), (1,2), (2,3) -> dist 10.0, diffs = 1.0, 0.5 * 1^2 = 0.5
+    assert df_exp.loc[0, "pair_count"] == 3
+    assert np.isclose(df_exp.loc[0, "nominal_lag"], 10.0)
+    assert np.isclose(df_exp.loc[0, "average_distance"], 10.0)
+    assert np.isclose(df_exp.loc[0, "semivariance"], 0.5)
+
+    assert "sample_variance" in df_exp.attrs
+    assert "total_pairs" in df_exp.attrs
+    assert df_exp.attrs["total_pairs"] == 6
+
+    # Test with DataFrame input
+    df_in = pd.DataFrame({"east": coords[:, 0], "north": coords[:, 1], "cu": grades, "rock": ["A", "A", "B", "B"]})
+    df_exp_from_df = calculate_experimental_semivariogram(
+        coords=df_in, grades="cu", x_col="east", y_col="north", lag_distance=10.0, n_lags=3
+    )
+    assert len(df_exp_from_df) == 3
+    assert df_exp_from_df.loc[0, "pair_count"] == 3
+
+    # Test domain filtering constraint (only pairs within same rock type)
+    df_exp_dom = calculate_experimental_semivariogram(
+        coords=df_in, grades="cu", x_col="east", y_col="north", domain_col="rock", lag_distance=10.0, n_lags=3
+    )
+    assert df_exp_dom.loc[0, "pair_count"] == 2
+
+
+def test_calculate_experimental_semivariogram_directional():
+    """Tests 2D and 3D directional semivariogram filtering with azimuth, dip, and bandwidths."""
+    coords = np.array([
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [20.0, 0.0, 0.0],
+        [0.0, 10.0, 0.0],
+        [0.0, 20.0, 0.0],
+    ])
+    grades = np.array([1.0, 2.0, 3.0, 10.0, 20.0])
+
+    # Along azimuth 90 (East-West), pairs should only come from EW points
+    df_ew = calculate_experimental_semivariogram(
+        coords=coords,
+        grades=grades,
+        lag_distance=10.0,
+        n_lags=2,
+        azimuth=90.0,
+        dip=0.0,
+        angular_tolerance=20.0,
+        bandwidth_horizontal=5.0,
+        z_col="z",
+        x_col="x",
+        y_col="y",
+    )
+    assert df_ew.attrs["is_directional"] is True
+    assert df_ew.attrs["azimuth"] == 90.0
+    assert df_ew.loc[0, "pair_count"] == 2
+
+    # Along azimuth 0 (North-South)
+    df_ns = calculate_experimental_semivariogram(
+        coords=coords,
+        grades=grades,
+        lag_distance=10.0,
+        n_lags=2,
+        azimuth=0.0,
+        dip=0.0,
+        angular_tolerance=20.0,
+        bandwidth_horizontal=5.0,
+    )
+    assert df_ns.loc[0, "pair_count"] == 2
+
+
+def test_calculate_directional_semivariograms():
+    """Tests calculate_directional_semivariograms multi-directional suite."""
+    coords = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]])
     grades = np.array([1.0, 2.0, 3.0])
 
-    # 1. calculate_experimental_semivariogram stub
-    with pytest.raises(NotImplementedError, match="Experimental semivariogram calculation engine is planned"):
-        calculate_experimental_semivariogram(coords=coords, grades=grades, lag_distance=10.0, n_lags=5)
+    directions = [
+        0.0,
+        (90.0, 0.0),
+        {"azimuth": 45.0, "dip": 0.0, "label": "Major_Axis_45"},
+    ]
+    suite = calculate_directional_semivariograms(
+        coords=coords,
+        grades=grades,
+        directions=directions,
+        lag_distance=10.0,
+        n_lags=2,
+        angular_tolerance=25.0,
+    )
+    assert isinstance(suite, dict)
+    assert "Az000_Dip00" in suite
+    assert "Az090_Dip+00" in suite
+    assert "Major_Axis_45" in suite
+    assert len(suite) == 3
 
-    # 2. calculate_directional_semivariograms stub
-    with pytest.raises(NotImplementedError, match="Directional semivariogram suite calculation is planned"):
-        calculate_directional_semivariograms(
-            coords=coords, grades=grades, directions=[0.0, 90.0], lag_distance=10.0, n_lags=5
-        )
+    with pytest.raises(ValueError, match="directions sequence cannot be empty"):
+        calculate_directional_semivariograms(coords=coords, grades=grades, directions=[], lag_distance=10.0, n_lags=2)
 
-    # 3. calculate_downhole_variogram stub
+
+def test_calculate_downhole_variogram():
+    """Tests intra-hole variogram calculation and nugget extrapolation."""
     df_dh = pd.DataFrame({
-        "hole_id": ["DH01", "DH01"],
-        "from_m": [0.0, 2.0],
-        "to_m": [2.0, 4.0],
-        "grade": [1.5, 2.5],
+        "hole_id": ["DH01", "DH01", "DH01", "DH02", "DH02"],
+        "from_m": [0.0, 2.0, 4.0, 0.0, 2.0],
+        "to_m": [2.0, 4.0, 6.0, 2.0, 4.0],
+        "grade": [1.0, 2.0, 2.5, 5.0, 7.0],
+        "domain": ["ZoneA", "ZoneA", "ZoneB", "ZoneA", "ZoneA"],
     })
-    with pytest.raises(NotImplementedError, match="Down-hole experimental variogram calculation is planned"):
-        calculate_downhole_variogram(df_dh, lag_distance=2.0, n_lags=3)
 
-    # 4. fit_variogram_model stub
+    with pytest.raises(ValueError, match="Required column 'missing_col' not found"):
+        calculate_downhole_variogram(df_dh, lag_distance=2.0, n_lags=3, hole_id_col="missing_col")
+
+    df_var = calculate_downhole_variogram(df_dh, lag_distance=2.0, n_lags=2)
+    assert isinstance(df_var, pd.DataFrame)
+    assert "nugget_estimate" in df_var.attrs
+    assert df_var.loc[0, "pair_count"] == 3
+
+    # With domain reset: in DH01 interval 3 is in ZoneB, so pair with interval 2 is excluded
+    df_var_dom = calculate_downhole_variogram(df_dh, lag_distance=2.0, n_lags=2, domain_col="domain")
+    assert df_var_dom.loc[0, "pair_count"] == 2
+
+
+def test_fit_variogram_model():
+    """Tests analytical variogram model fitting (spherical, exponential, gaussian) and constraints."""
+    lags = np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0])
+    h_a = lags / 50.0
+    gamma_true = np.where(lags <= 50.0, 0.2 + 0.8 * (1.5 * h_a - 0.5 * (h_a ** 3)), 1.0)
     exp_df = pd.DataFrame({
-        "nominal_lag": [10.0, 20.0, 30.0],
-        "average_distance": [9.8, 19.9, 30.1],
+        "average_distance": lags,
+        "semivariance": gamma_true,
+        "pair_count": [100, 90, 80, 70, 60, 50],
+    })
+
+    with pytest.raises(ValueError, match="Unknown model"):
+        fit_variogram_model(exp_df, model="linear")
+    with pytest.raises(ValueError, match="fit_method must be"):
+        fit_variogram_model(exp_df, fit_method="invalid_method")
+    with pytest.raises(ValueError, match="weighting_scheme must be"):
+        fit_variogram_model(exp_df, weighting_scheme="invalid_scheme")
+
+    fit_sph = fit_variogram_model(exp_df, model="spherical", weighting_scheme="cressie")
+    assert fit_sph["model"] == "spherical"
+    assert np.isclose(fit_sph["nugget"], 0.2, atol=0.05)
+    assert np.isclose(fit_sph["sill"], 0.8, atol=0.05)
+    assert np.isclose(fit_sph["range"], 50.0, atol=5.0)
+    assert fit_sph["r2"] > 0.99
+    assert isinstance(fit_sph["fitted_curve"], pd.DataFrame)
+
+    fit_fixed_c0 = fit_variogram_model(exp_df, model="spherical", fix_nugget=0.20)
+    assert np.isclose(fit_fixed_c0["nugget"], 0.20)
+
+    fit_fixed_sill = fit_variogram_model(exp_df, model="spherical", fix_total_sill=1.0)
+    assert np.isclose(fit_fixed_sill["total_sill"], 1.0)
+
+    fit_both_fixed = fit_variogram_model(exp_df, model="spherical", fix_nugget=0.20, fix_total_sill=1.0)
+    assert np.isclose(fit_both_fixed["nugget"], 0.20)
+    assert np.isclose(fit_both_fixed["total_sill"], 1.0)
+    assert np.isclose(fit_both_fixed["range"], 50.0, atol=5.0)
+
+    fit_exp = fit_variogram_model(exp_df, model="exponential", weighting_scheme="equal")
+    assert fit_exp["model"] == "exponential"
+    fit_gauss = fit_variogram_model(exp_df, model="gaussian", weighting_scheme="pair_count")
+    assert fit_gauss["model"] == "gaussian"
+
+
+def test_plot_variogram_model():
+    """Tests variogram diagnostic plotting utility."""
+    exp_df = pd.DataFrame({
+        "average_distance": [10.0, 20.0, 30.0],
         "semivariance": [0.3, 0.6, 0.9],
         "pair_count": [15, 22, 18],
     })
-    with pytest.raises(NotImplementedError, match="Variogram model parameterization and curve fitting is planned"):
-        fit_variogram_model(exp_df, model="spherical")
+    fit_res = fit_variogram_model(exp_df, model="spherical")
 
-    # 5. plot_variogram_model stub
-    with pytest.raises(NotImplementedError, match="Variogram model visualization is planned"):
-        plot_variogram_model(exp_df)
+    fig, axes = plot_variogram_model(exp_df, fitted_model=fit_res, show_pair_counts=True)
+    assert fig is not None
+    assert isinstance(axes, (tuple, list, np.ndarray))
+    assert len(axes) == 2
+    plt.close(fig)
+
+    fig_single, ax_single = plot_variogram_model(exp_df, fitted_model=fit_res, show_pair_counts=False)
+    assert fig_single is not None
+    assert not isinstance(ax_single, (tuple, list))
+    plt.close(fig_single)
+
+    suite = {
+        "Az000": exp_df,
+        "Az090": exp_df.copy(),
+    }
+    fig_multi, axes_multi = plot_variogram_model(suite, fitted_model=fit_res)
+    assert fig_multi is not None
+    plt.close(fig_multi)
 
 
 def test_skeleton_functions_raise_not_implemented():

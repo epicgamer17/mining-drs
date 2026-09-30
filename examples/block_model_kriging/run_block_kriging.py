@@ -31,6 +31,10 @@ import numpy as np
 import pandas as pd
 
 from drs_mining.components.estimation import (
+    calculate_downhole_variogram,
+    calculate_experimental_semivariogram,
+    fit_variogram_model,
+    plot_variogram_model,
     cell_declustering,
     create_block_model,
     ordinary_kriging_block_estimation,
@@ -77,30 +81,26 @@ def generate_3d_porphyry_drillholes(
     """
     rng = np.random.default_rng(seed)
 
-    # Drillhole collars across 400m x 400m exploration area
-    collar_coords = [
-        (80.0, 80.0),
-        (160.0, 70.0),
-        (240.0, 90.0),
-        (320.0, 80.0),
-        (70.0, 150.0),
-        (150.0, 160.0),
-        (230.0, 150.0),
-        (310.0, 170.0),
-        (90.0, 230.0),
-        (170.0, 240.0),
-        (250.0, 230.0),
-        (330.0, 250.0),
-        (80.0, 310.0),
-        (160.0, 320.0),
-        (240.0, 310.0),
-        (320.0, 330.0),
-        # Infill holes in high-grade central area
-        (190.0, 190.0),
-        (210.0, 210.0),
-        (180.0, 220.0),
+    # Drillhole collars across 400m x 400m exploration area: 6x6 grid + 6 core infill holes
+    gx = np.linspace(60.0, 340.0, 6)
+    gy = np.linspace(60.0, 340.0, 6)
+    gxx, gyy = np.meshgrid(gx, gy)
+    collar_coords = list(
+        zip(
+            gxx.ravel() + rng.uniform(-8.0, 8.0, gxx.size),
+            gyy.ravel() + rng.uniform(-8.0, 8.0, gyy.size),
+        )
+    )
+    # High-grade core infill drilling
+    infill_collars = [
+        (180.0, 180.0),
         (220.0, 180.0),
+        (180.0, 220.0),
+        (220.0, 220.0),
+        (200.0, 190.0),
+        (200.0, 210.0),
     ]
+    collar_coords.extend(infill_collars)
 
     records = []
     # Core geometry: centered at (200, 200, 40) dipping south-east
@@ -123,15 +123,17 @@ def generate_3d_porphyry_drillholes(
             # High grade core (~2.2% Cu) decaying to background halo (~0.2% Cu)
             base_grade = 0.20 + 2.0 * np.exp(-0.5 * (dist_core**2))
             # Geostatistical log-normal assay noise
-            noise = rng.lognormal(mean=0.0, sigma=0.22)
+            noise = rng.lognormal(mean=0.0, sigma=0.18)
             grade = float(np.clip(base_grade * noise, 0.05, 4.50))
 
             records.append(
                 {
                     "hole_id": hole_id,
-                    "x": cx,
-                    "y": cy,
-                    "z": z,
+                    "x": round(float(cx), 1),
+                    "y": round(float(cy), 1),
+                    "z": round(float(z), 1),
+                    "from_m": round(float(100.0 - z - 2.5), 1),
+                    "to_m": round(float(100.0 - z + 2.5), 1),
                     "grade": round(grade, 3),
                 }
             )
@@ -167,7 +169,7 @@ def main():
     print("3D BLOCK MODEL ESTIMATION & SUPPORT EFFECT DEMONSTRATOR")
     print("=" * 80)
 
-    output_dir = Path("plots")
+    output_dir = REPO_ROOT / "plots"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # -------------------------------------------------------------------------
@@ -236,13 +238,66 @@ def main():
     print(f"  • Deposit in-situ tonnage: {total_tonnes:.2f} Mt @ 2.70 t/m³")
 
     # -------------------------------------------------------------------------
+    # 2b. 3D Down-hole Variogram & Model Fitting (CIM MRMR §5 / SME §4.3)
+    # -------------------------------------------------------------------------
+    print("\n[Step 2b] Evaluating 3D Spatial Continuity & Variogram Model Fitting...")
+    df_dh["from_m"] = 100.0 - df_dh["z"] - 2.5
+    df_dh["to_m"] = 100.0 - df_dh["z"] + 2.5
+
+    dh_var = calculate_downhole_variogram(
+        df_dh,
+        lag_distance=5.0,
+        n_lags=6,
+        grade_col="grade",
+    )
+    dh_nugget_est = float(dh_var.attrs["nugget_estimate"])
+    print(f"  • Down-hole Variogram: Extrapolated 3D Nugget Effect c0 = {dh_nugget_est:.3f} (% Cu)^2")
+
+    exp_3d = calculate_experimental_semivariogram(
+        coords=samples_xyz,
+        grades=sample_grades,
+        lag_distance=45.0,
+        n_lags=6,
+    )
+    fit_3d = fit_variogram_model(
+        experimental_df=exp_3d,
+        model="spherical",
+        fix_nugget=max(0.01, min(dh_nugget_est, float(exp_3d.attrs["sample_variance"]) * 0.3)),
+        weighting_scheme="cressie",
+    )
+    nugget = float(fit_3d["nugget"])
+    sill = float(fit_3d["sill"])
+    range_param = max(65.0, float(fit_3d["range"]))
+    total_sill = nugget + sill
+    print(f"  • Fitted 3D Spherical Variogram: c0={nugget:.3f}, c={sill:.3f}, a={range_param:.1f}m (R²={fit_3d['r2']:.3f})")
+
+    if not args.no_plot:
+        fig_dh_v, _ = plot_variogram_model(
+            experimental_data=dh_var,
+            fitted_model=fit_variogram_model(dh_var, model="spherical"),
+            grade_unit="% Cu",
+            title="3D Deposit Down-Hole Variogram & Nugget Isolation (CIM MRMR §5)",
+        )
+        dh_v_path = output_dir / "block_downhole_variogram.png"
+        fig_dh_v.savefig(dh_v_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_dh_v)
+        print(f"  • Down-hole variogram plot saved to: {dh_v_path}")
+
+        fig_3d_v, _ = plot_variogram_model(
+            experimental_data=exp_3d,
+            fitted_model=fit_3d,
+            grade_unit="% Cu",
+            title="3D Deposit Experimental Semivariogram & Fitted Spherical Model",
+        )
+        v_3d_path = output_dir / "block_variogram_model.png"
+        fig_3d_v.savefig(v_3d_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_3d_v)
+        print(f"  • 3D variogram model plot saved to: {v_3d_path}")
+
+    # -------------------------------------------------------------------------
     # 3. Perform 3D Ordinary Block Kriging
     # -------------------------------------------------------------------------
     print("\n[Step 3] Running 3D Ordinary Block Kriging with Point Discretization...")
-    sill = 0.85
-    nugget = 0.15
-    total_sill = sill + nugget
-    range_param = 90.0
     discretization = (4, 4, 2)  # 32 internal discretization sub-points per SMU
 
     # Best-practice 3D search neighborhood configuration (SME Mining Engineering Handbook §4.5 & CIM MRMR):

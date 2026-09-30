@@ -44,6 +44,9 @@ from drs_mining.components.estimation import (
     check_multigaussian_indicators,
     compute_h_scatter_statistics,
     plot_multigaussian_diagnostics,
+    calculate_experimental_semivariogram,
+    fit_variogram_model,
+    plot_variogram_model,
     sequential_gaussian_grid_simulation,
     compute_etype_mtype_maps,
     plot_simulation_realizations_dashboard,
@@ -355,10 +358,34 @@ def main():
     print(f"  • Gaussian Anamorphosis: N(μ={y_scores.mean():.4f}, σ={y_scores.std():.4f})")
 
     # Spatial variogram modeling of Gaussian scores (standardized sill C0 + C = 1.0)
-    v_nugget = 0.10
-    v_sill = 0.90
-    v_range = 180.0
-    print(f"  • Gaussian Score Variogram: Spherical (nugget={v_nugget:.2f}, sill={v_sill:.2f}, range={v_range:.1f} m)")
+    exp_nscore_df = calculate_experimental_semivariogram(
+        coords=coords,
+        grades=y_scores,
+        lag_distance=30.0,
+        n_lags=8,
+    )
+    fit_nscore = fit_variogram_model(
+        experimental_df=exp_nscore_df,
+        model="spherical",
+        fix_total_sill=1.0,
+        weighting_scheme="cressie",
+    )
+    v_nugget = float(fit_nscore["nugget"])
+    v_sill = float(fit_nscore["sill"])
+    v_range = float(fit_nscore["range"])
+    print(f"  • Gaussian Score Variogram: Fitted Spherical (nugget={v_nugget:.2f}, sill={v_sill:.2f}, range={v_range:.1f} m, R²={fit_nscore['r2']:.3f})")
+
+    if not args.no_plot:
+        fig_score_var, _ = plot_variogram_model(
+            experimental_data=exp_nscore_df,
+            fitted_model=fit_nscore,
+            grade_unit="N-Score",
+            title="Gaussian Score Semivariogram Model (SME §4.3, Rossi & Deutsch Ch. 7)",
+        )
+        score_var_path = plots_dir / "sgs_gaussian_score_variogram.png"
+        fig_score_var.savefig(score_var_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_score_var)
+        print(f"  • Gaussian score variogram plot saved to: {score_var_path}")
 
     # MultiGaussian bivariate tests and spatial correlation
     df_order_ratios = check_multigaussian_order_ratios(

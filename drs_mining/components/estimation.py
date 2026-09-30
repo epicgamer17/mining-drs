@@ -30,6 +30,7 @@ from scipy.sparse import lil_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy import stats
 from scipy.stats import multivariate_normal
+from scipy.optimize import minimize
 
 
 def polygonal_estimation(
@@ -1950,10 +1951,163 @@ def calculate_experimental_semivariogram(
         - "pair_count": Number of valid sample pairs |N(h)| informing the lag.
         Attributes (.attrs) contain sample variance, direction metadata, and audit parameters.
     """
-    raise NotImplementedError(
-        "Experimental semivariogram calculation engine is planned. "
-        "Will compute pairwise binned semivariances with directional tolerance cones."
-    )
+    if lag_distance <= 0:
+        raise ValueError(f"lag_distance must be strictly positive (> 0), got {lag_distance}")
+    if n_lags < 1:
+        raise ValueError(f"n_lags must be >= 1, got {n_lags}")
+
+    tol = lag_distance / 2.0 if lag_tolerance is None else float(lag_tolerance)
+    if tol <= 0:
+        raise ValueError(f"lag_tolerance must be strictly positive (> 0), got {tol}")
+
+    if azimuth is not None:
+        if angular_tolerance is None:
+            raise ValueError("angular_tolerance is required when azimuth is specified.")
+        if angular_tolerance <= 0:
+            raise ValueError(f"angular_tolerance must be strictly positive, got {angular_tolerance}")
+
+    # Coordinate and grade parsing
+    if isinstance(coords, pd.DataFrame):
+        for c in (x_col, y_col):
+            if c not in coords.columns:
+                raise ValueError(f"Coordinate column '{c}' not found in coords DataFrame.")
+        cols = [x_col, y_col]
+        if z_col is not None and z_col in coords.columns:
+            cols.append(z_col)
+        pts = coords[cols].to_numpy(dtype=float)
+
+        if isinstance(grades, str):
+            if grades not in coords.columns:
+                raise ValueError(f"Grade column '{grades}' not found in coords DataFrame.")
+            g_arr = coords[grades].to_numpy(dtype=float)
+        else:
+            g_arr = np.asarray(grades, dtype=float)
+
+        if domain_col is not None:
+            if domain_col not in coords.columns:
+                raise ValueError(f"Domain column '{domain_col}' not found in coords DataFrame.")
+            dom_arr = coords[domain_col].values
+        else:
+            dom_arr = None if sample_domains is None else np.asarray(sample_domains)
+    else:
+        pts = np.asarray(coords, dtype=float)
+        if pts.ndim != 2 or pts.shape[1] not in (2, 3):
+            raise ValueError(f"coords array must have shape (N, 2) or (N, 3), got shape {pts.shape}")
+        if isinstance(grades, str):
+            raise ValueError("grades cannot be a string column name when coords is an array.")
+        g_arr = np.asarray(grades, dtype=float)
+        dom_arr = None if sample_domains is None else np.asarray(sample_domains)
+
+    if len(pts) != len(g_arr):
+        raise ValueError(f"coords length ({len(pts)}) must match grades length ({len(g_arr)}).")
+    if dom_arr is not None and len(dom_arr) != len(pts):
+        raise ValueError(f"sample_domains length ({len(dom_arr)}) must match coords length ({len(pts)}).")
+
+    # Filter out non-finite samples
+    valid = np.isfinite(pts).all(axis=1) & np.isfinite(g_arr)
+    pts = pts[valid]
+    g_arr = g_arr[valid]
+    if dom_arr is not None:
+        dom_arr = dom_arr[valid]
+
+    sample_var = float(np.var(g_arr, ddof=1)) if len(g_arr) > 1 else 0.0
+
+    n_samples = len(pts)
+    if n_samples < 2:
+        out_df = pd.DataFrame(columns=[
+            "lag_index", "nominal_lag", "average_distance", "semivariance", "covariance", "pair_count"
+        ])
+        out_df.attrs["sample_variance"] = sample_var
+        out_df.attrs["total_pairs"] = 0
+        out_df.attrs["lag_distance"] = float(lag_distance)
+        out_df.attrs["n_lags"] = int(n_lags)
+        return out_df
+
+    # Direction unit vector in 2D or 3D
+    u_vec = None
+    if azimuth is not None:
+        rad_az = np.radians(float(azimuth))
+        rad_dip = np.radians(float(dip if dip is not None else 0.0))
+        if pts.shape[1] == 2:
+            u_vec = np.array([np.sin(rad_az), np.cos(rad_az)], dtype=float)
+        else:
+            u_vec = np.array([
+                np.sin(rad_az) * np.cos(rad_dip),
+                np.cos(rad_az) * np.cos(rad_dip),
+                -np.sin(rad_dip),
+            ], dtype=float)
+        norm_u = np.linalg.norm(u_vec)
+        if norm_u > 1e-9:
+            u_vec = u_vec / norm_u
+
+    i_idx, j_idx = np.triu_indices(n_samples, k=1)
+    diff_vec = pts[j_idx] - pts[i_idx]
+    dists = np.linalg.norm(diff_vec, axis=1)
+
+    pair_mask = np.ones(len(dists), dtype=bool)
+
+    # Domain constraint: pairs strictly within the same domain
+    if dom_arr is not None:
+        pair_mask &= (dom_arr[i_idx] == dom_arr[j_idx])
+
+    # Directional cone and bandwidth constraints
+    if u_vec is not None:
+        dot_p = np.abs(np.sum(diff_vec * u_vec, axis=-1))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cos_a = np.where(dists > 1e-9, dot_p / dists, 1.0)
+        pair_mask &= (cos_a >= np.cos(np.radians(angular_tolerance)))
+
+        if bandwidth_horizontal is not None and bandwidth_horizontal > 0:
+            perp_h = np.sqrt(np.maximum(0.0, dists ** 2 - dot_p ** 2))
+            pair_mask &= (perp_h <= float(bandwidth_horizontal))
+
+        if bandwidth_vertical is not None and bandwidth_vertical > 0 and pts.shape[1] == 3:
+            dz = np.abs(diff_vec[:, 2])
+            pair_mask &= (dz <= float(bandwidth_vertical))
+
+    valid_d = dists[pair_mask]
+    valid_i = i_idx[pair_mask]
+    valid_j = j_idx[pair_mask]
+
+    records = []
+    for k in range(1, n_lags + 1):
+        nom_lag = float(k * lag_distance)
+        low = nom_lag - tol
+        high = nom_lag + tol
+        in_bin = (valid_d >= low) & (valid_d < high)
+        cnt = int(np.sum(in_bin))
+        if cnt > 0:
+            avg_d = float(np.mean(valid_d[in_bin]))
+            z_diff = g_arr[valid_i[in_bin]] - g_arr[valid_j[in_bin]]
+            semivar = float(0.5 * np.mean(z_diff ** 2))
+            covar = float(sample_var - semivar)
+        else:
+            avg_d = np.nan
+            semivar = np.nan
+            covar = np.nan
+        records.append({
+            "lag_index": k,
+            "nominal_lag": nom_lag,
+            "average_distance": avg_d,
+            "semivariance": semivar,
+            "covariance": covar,
+            "pair_count": cnt,
+        })
+
+    out_df = pd.DataFrame(records)
+    out_df.attrs["sample_variance"] = sample_var
+    out_df.attrs["total_pairs"] = int(out_df["pair_count"].sum())
+    out_df.attrs["lag_distance"] = float(lag_distance)
+    out_df.attrs["n_lags"] = int(n_lags)
+    out_df.attrs["lag_tolerance"] = float(tol)
+    out_df.attrs["azimuth"] = azimuth
+    out_df.attrs["dip"] = dip
+    out_df.attrs["is_directional"] = azimuth is not None
+    out_df.attrs["footnotes"] = [
+        "Experimental semivariogram computed via classical Matheron (1965) estimator (TODO: Manually Verify).",
+        "Evaluated in accordance with SME Mining Engineering Handbook (§4.3) and CIM MRMR Best Practice Guidelines (§5) (TODO: Manually Verify).",
+    ]
+    return out_df
 
 
 def calculate_directional_semivariograms(
@@ -2016,10 +2170,47 @@ def calculate_directional_semivariograms(
         Dictionary mapping directional labels (e.g. "Az000_Dip00", "Az090_Dip00") to
         their respective experimental semivariogram DataFrames.
     """
-    raise NotImplementedError(
-        "Directional semivariogram suite calculation is planned. "
-        "Will compute multiple directional variograms across specified strike and dip orientations."
-    )
+    if len(directions) == 0:
+        raise ValueError("directions sequence cannot be empty.")
+
+    out_dict: Dict[str, pd.DataFrame] = {}
+    for d in directions:
+        if isinstance(d, (int, float, np.integer, np.floating)):
+            az = float(d)
+            dip = 0.0
+            lbl = f"Az{int(round(az)):03d}_Dip00"
+        elif isinstance(d, (tuple, list)):
+            az = float(d[0])
+            dip = float(d[1]) if len(d) > 1 else 0.0
+            lbl = f"Az{int(round(az)):03d}_Dip{int(round(dip)):+03d}"
+        elif isinstance(d, (dict, Mapping)):
+            az = float(d.get("azimuth", 0.0))
+            dip = float(d.get("dip", 0.0))
+            lbl = str(d.get("label", f"Az{int(round(az)):03d}_Dip{int(round(dip)):+03d}"))
+        else:
+            raise TypeError(f"Unsupported direction format: {type(d)}")
+
+        df_dir = calculate_experimental_semivariogram(
+            coords=coords,
+            grades=grades,
+            lag_distance=lag_distance,
+            n_lags=n_lags,
+            lag_tolerance=lag_tolerance,
+            azimuth=az,
+            dip=dip,
+            angular_tolerance=angular_tolerance,
+            bandwidth_horizontal=bandwidth_horizontal,
+            bandwidth_vertical=bandwidth_vertical,
+            domain_col=domain_col,
+            sample_domains=sample_domains,
+            x_col=x_col,
+            y_col=y_col,
+            z_col=z_col,
+        )
+        df_dir.attrs["direction_label"] = lbl
+        out_dict[lbl] = df_dir
+
+    return out_dict
 
 
 def calculate_downhole_variogram(
@@ -2072,10 +2263,122 @@ def calculate_downhole_variogram(
         - "lag_index", "nominal_lag", "average_distance", "semivariance", "pair_count".
         Attributes (.attrs) contain "nugget_estimate" extrapolated back to h=0.
     """
-    raise NotImplementedError(
-        "Down-hole experimental variogram calculation is planned. "
-        "Will compute strictly intra-hole pair semivariances to isolate the 3D nugget effect."
-    )
+    for col in (hole_id_col, from_col, to_col, grade_col):
+        if col not in df.columns:
+            raise ValueError(f"Required column '{col}' not found in DataFrame.")
+    if domain_col is not None and domain_col not in df.columns:
+        raise ValueError(f"Specified domain column '{domain_col}' not found in DataFrame.")
+    if lag_distance <= 0:
+        raise ValueError(f"lag_distance must be strictly positive (> 0), got {lag_distance}")
+    if n_lags < 1:
+        raise ValueError(f"n_lags must be >= 1, got {n_lags}")
+
+    tol = lag_distance / 2.0 if lag_tolerance is None else float(lag_tolerance)
+    if tol <= 0:
+        raise ValueError(f"lag_tolerance must be strictly positive (> 0), got {tol}")
+
+    df_clean = df.dropna(subset=[hole_id_col, from_col, to_col, grade_col]).copy()
+    if df_clean.empty:
+        out_df = pd.DataFrame(columns=[
+            "lag_index", "nominal_lag", "average_distance", "semivariance", "pair_count"
+        ])
+        out_df.attrs["nugget_estimate"] = 0.0
+        return out_df
+
+    mid = (df_clean[from_col].to_numpy(dtype=float) + df_clean[to_col].to_numpy(dtype=float)) / 2.0
+    grades = df_clean[grade_col].to_numpy(dtype=float)
+    holes = df_clean[hole_id_col].values
+    doms = df_clean[domain_col].values if domain_col is not None else None
+
+    # Intra-hole pair gathering
+    all_dists = []
+    all_g1 = []
+    all_g2 = []
+
+    unique_holes = np.unique(holes)
+    for h_id in unique_holes:
+        h_mask = (holes == h_id)
+        if doms is not None:
+            u_doms = np.unique(doms[h_mask])
+            for d_val in u_doms:
+                grp_mask = h_mask & (doms == d_val)
+                n_grp = int(np.sum(grp_mask))
+                if n_grp < 2:
+                    continue
+                grp_mids = mid[grp_mask]
+                grp_g = grades[grp_mask]
+                pi, pj = np.triu_indices(n_grp, k=1)
+                all_dists.append(np.abs(grp_mids[pj] - grp_mids[pi]))
+                all_g1.append(grp_g[pi])
+                all_g2.append(grp_g[pj])
+        else:
+            n_grp = int(np.sum(h_mask))
+            if n_grp < 2:
+                continue
+            grp_mids = mid[h_mask]
+            grp_g = grades[h_mask]
+            pi, pj = np.triu_indices(n_grp, k=1)
+            all_dists.append(np.abs(grp_mids[pj] - grp_mids[pi]))
+            all_g1.append(grp_g[pi])
+            all_g2.append(grp_g[pj])
+
+    if len(all_dists) > 0:
+        dh_dists = np.concatenate(all_dists)
+        dh_g1 = np.concatenate(all_g1)
+        dh_g2 = np.concatenate(all_g2)
+    else:
+        dh_dists = np.array([], dtype=float)
+        dh_g1 = np.array([], dtype=float)
+        dh_g2 = np.array([], dtype=float)
+
+    records = []
+    for k in range(1, n_lags + 1):
+        nom_lag = float(k * lag_distance)
+        low = nom_lag - tol
+        high = nom_lag + tol
+        in_bin = (dh_dists >= low) & (dh_dists < high)
+        cnt = int(np.sum(in_bin))
+        if cnt > 0:
+            avg_d = float(np.mean(dh_dists[in_bin]))
+            z_diff = dh_g1[in_bin] - dh_g2[in_bin]
+            semivar = float(0.5 * np.mean(z_diff ** 2))
+        else:
+            avg_d = np.nan
+            semivar = np.nan
+        records.append({
+            "lag_index": k,
+            "nominal_lag": nom_lag,
+            "average_distance": avg_d,
+            "semivariance": semivar,
+            "pair_count": cnt,
+        })
+
+    out_df = pd.DataFrame(records)
+
+    # Estimate 3D nugget effect c0 by extrapolating back to h=0
+    valid_recs = out_df.dropna(subset=["average_distance", "semivariance"])
+    valid_recs = valid_recs[valid_recs["pair_count"] > 0]
+    if len(valid_recs) >= 2:
+        sub_fit = valid_recs.head(3)
+        h_fit = sub_fit["average_distance"].values
+        g_fit = sub_fit["semivariance"].values
+        slope, intercept = np.polyfit(h_fit, g_fit, 1)
+        nugget_est = max(0.0, float(intercept))
+    elif len(valid_recs) == 1:
+        nugget_est = max(0.0, float(valid_recs["semivariance"].iloc[0]))
+    else:
+        nugget_est = 0.0
+
+    out_df.attrs["nugget_estimate"] = nugget_est
+    out_df.attrs["lag_distance"] = float(lag_distance)
+    out_df.attrs["n_lags"] = int(n_lags)
+    out_df.attrs["lag_tolerance"] = float(tol)
+    out_df.attrs["total_pairs"] = int(out_df["pair_count"].sum())
+    out_df.attrs["footnotes"] = [
+        "Down-hole experimental semivariogram evaluated strictly within individual drillhole traces (TODO: Manually Verify).",
+        "Used in accordance with CIM MRMR (§5) and SME (§4.3) to isolate 3D micro-scale nugget effect (TODO: Manually Verify).",
+    ]
+    return out_df
 
 
 def fit_variogram_model(
@@ -2144,10 +2447,124 @@ def fit_variogram_model(
         - "r2": Coefficient of determination.
         - "fitted_curve": DataFrame with dense (h, gamma) evaluations for plotting.
     """
-    raise NotImplementedError(
-        "Variogram model parameterization and curve fitting is planned. "
-        "Will optimize nugget, sill, and range via non-linear weighted least squares."
+    model_name = model.lower()
+    if model_name not in ("spherical", "exponential", "gaussian"):
+        raise ValueError(
+            f"Unknown model: '{model}'. Supported models: 'spherical', 'exponential', 'gaussian'."
+        )
+    if fit_method not in ("weighted_least_squares", "ordinary_least_squares"):
+        raise ValueError(f"fit_method must be 'weighted_least_squares' or 'ordinary_least_squares', got '{fit_method}'")
+    if weighting_scheme not in ("cressie", "pair_count", "equal"):
+        raise ValueError(f"weighting_scheme must be 'cressie', 'pair_count', or 'equal', got '{weighting_scheme}'")
+
+    dist_col = (
+        "average_distance"
+        if "average_distance" in experimental_df.columns and experimental_df["average_distance"].notna().any()
+        else "nominal_lag"
     )
+    if dist_col not in experimental_df.columns:
+        raise ValueError("experimental_df must contain 'average_distance' or 'nominal_lag' column.")
+    if "semivariance" not in experimental_df.columns:
+        raise ValueError("experimental_df must contain 'semivariance' column.")
+
+    df_valid = experimental_df.dropna(subset=[dist_col, "semivariance"]).copy()
+    if "pair_count" in df_valid.columns:
+        df_valid = df_valid[df_valid["pair_count"] > 0]
+    df_valid = df_valid[df_valid[dist_col] > 0]
+
+    if len(df_valid) < 2:
+        raise ValueError(f"Need at least 2 valid experimental variogram points to fit model, got {len(df_valid)}")
+
+    h_pts = df_valid[dist_col].to_numpy(dtype=float)
+    g_pts = df_valid["semivariance"].to_numpy(dtype=float)
+    pairs = df_valid["pair_count"].to_numpy(dtype=float) if "pair_count" in df_valid.columns else np.ones_like(h_pts)
+
+    # Weights across lags
+    if fit_method == "ordinary_least_squares" or weighting_scheme == "equal":
+        w = np.ones_like(g_pts)
+    elif weighting_scheme == "pair_count":
+        w = pairs
+    elif weighting_scheme == "cressie":
+        w = pairs / np.maximum(1e-6, g_pts ** 2)
+    w_sum = np.sum(w)
+    w = (w / w_sum) if w_sum > 0 else np.ones_like(w) / len(w)
+
+    # Parameter guesses
+    max_g = float(np.max(g_pts))
+    max_h = float(np.max(h_pts))
+    c0_init = float(
+        fix_nugget if fix_nugget is not None else (initial_nugget if initial_nugget is not None else max(0.0, g_pts[0] * 0.5))
+    )
+    tot_init = float(
+        fix_total_sill if fix_total_sill is not None else (c0_init + initial_sill if initial_sill is not None else max_g)
+    )
+    c_init = max(1e-6, tot_init - c0_init)
+    a_init = float(initial_range if initial_range is not None else (max_h * 0.6))
+
+    def predict_gamma(c0_val: float, c_val: float, a_val: float, h_vec: np.ndarray) -> np.ndarray:
+        cov_val = _theoretical_covariance(h_vec, model=model_name, nugget=c0_val, sill=c_val, range_param=a_val)
+        return float(c0_val + c_val) - cov_val
+
+    if fix_nugget is not None and fix_total_sill is not None:
+        c0_fixed = float(fix_nugget)
+        c_fixed = max(1e-6, float(fix_total_sill) - c0_fixed)
+        def loss_1p(p):
+            a_cand = p[0]
+            pred = predict_gamma(c0_fixed, c_fixed, a_cand, h_pts)
+            return float(np.sum(w * (g_pts - pred) ** 2))
+        res = minimize(loss_1p, x0=[a_init], bounds=[(1e-3, 10.0 * max_h)], method="L-BFGS-B")
+        c0_fit, c_fit, a_fit = c0_fixed, c_fixed, float(res.x[0])
+    elif fix_nugget is not None:
+        c0_fixed = float(fix_nugget)
+        def loss_2p_nugget(p):
+            c_cand, a_cand = p
+            pred = predict_gamma(c0_fixed, c_cand, a_cand, h_pts)
+            return float(np.sum(w * (g_pts - pred) ** 2))
+        res = minimize(loss_2p_nugget, x0=[c_init, a_init], bounds=[(1e-6, 10.0 * max_g), (1e-3, 10.0 * max_h)], method="L-BFGS-B")
+        c0_fit, c_fit, a_fit = c0_fixed, float(res.x[0]), float(res.x[1])
+    elif fix_total_sill is not None:
+        tot_fixed = float(fix_total_sill)
+        def loss_2p_sill(p):
+            c0_cand, a_cand = p
+            c_cand = max(1e-6, tot_fixed - c0_cand)
+            pred = predict_gamma(c0_cand, c_cand, a_cand, h_pts)
+            return float(np.sum(w * (g_pts - pred) ** 2))
+        res = minimize(loss_2p_sill, x0=[c0_init, a_init], bounds=[(0.0, tot_fixed), (1e-3, 10.0 * max_h)], method="L-BFGS-B")
+        c0_fit, a_fit = float(res.x[0]), float(res.x[1])
+        c_fit = max(1e-6, tot_fixed - c0_fit)
+    else:
+        def loss_3p(p):
+            c0_cand, c_cand, a_cand = p
+            pred = predict_gamma(c0_cand, c_cand, a_cand, h_pts)
+            return float(np.sum(w * (g_pts - pred) ** 2))
+        res = minimize(
+            loss_3p,
+            x0=[c0_init, c_init, a_init],
+            bounds=[(0.0, 5.0 * max_g), (1e-6, 10.0 * max_g), (1e-3, 10.0 * max_h)],
+            method="L-BFGS-B",
+        )
+        c0_fit, c_fit, a_fit = float(res.x[0]), float(res.x[1]), float(res.x[2])
+
+    pred_fitted = predict_gamma(c0_fit, c_fit, a_fit, h_pts)
+    residuals = g_pts - pred_fitted
+    rmse = float(np.sqrt(np.mean(residuals ** 2)))
+    ss_tot = float(np.sum((g_pts - np.mean(g_pts)) ** 2))
+    r2 = float(1.0 - (np.sum(residuals ** 2) / ss_tot)) if ss_tot > 1e-12 else 1.0
+
+    dense_h = np.linspace(0.0, float(max_h * 1.25), 200)
+    dense_gamma = predict_gamma(c0_fit, c_fit, a_fit, dense_h)
+    curve_df = pd.DataFrame({"distance": dense_h, "semivariance": dense_gamma})
+
+    return {
+        "model": model_name,
+        "nugget": float(c0_fit),
+        "sill": float(c_fit),
+        "total_sill": float(c0_fit + c_fit),
+        "range": float(a_fit),
+        "rmse": rmse,
+        "r2": r2,
+        "fitted_curve": curve_df,
+    }
 
 
 def plot_variogram_model(
@@ -2195,10 +2612,103 @@ def plot_variogram_model(
     Tuple[plt.Figure, Union[plt.Axes, Sequence[plt.Axes]]]
         Figure and axes (or tuple of upper/lower axes).
     """
-    raise NotImplementedError(
-        "Variogram model visualization is planned. "
-        "Will plot experimental variogram points, pair count bars, and fitted analytical curves."
-    )
+    if show_pair_counts and ax is None:
+        fig, (ax_top, ax_bot) = plt.subplots(
+            2, 1, figsize=figsize, sharex=True, gridspec_kw={"height_ratios": [3, 1]}
+        )
+    elif ax is not None:
+        fig = ax.figure
+        ax_top = ax
+        ax_bot = None
+    else:
+        fig, ax_top = plt.subplots(1, 1, figsize=figsize)
+        ax_bot = None
+
+    is_multi = isinstance(experimental_data, Mapping)
+    exp_dict = experimental_data if is_multi else {"Omnidirectional": experimental_data}
+
+    colors = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]
+
+    max_dist = 0.0
+    for idx, (label, df_exp) in enumerate(exp_dict.items()):
+        col = colors[idx % len(colors)]
+        d_col = (
+            "average_distance"
+            if "average_distance" in df_exp.columns and df_exp["average_distance"].notna().any()
+            else "nominal_lag"
+        )
+        sub_df = df_exp.dropna(subset=[d_col, "semivariance"])
+        if sub_df.empty:
+            continue
+        h_vals = sub_df[d_col].to_numpy(dtype=float)
+        g_vals = sub_df["semivariance"].to_numpy(dtype=float)
+        pairs = sub_df["pair_count"].to_numpy(dtype=float) if "pair_count" in sub_df.columns else np.full_like(h_vals, 20)
+        max_dist = max(max_dist, float(np.max(h_vals)))
+
+        min_p, max_p = np.min(pairs), np.max(pairs)
+        denom_p = max_p - min_p if max_p > min_p else 1.0
+        pt_sizes = 35.0 + 70.0 * ((pairs - min_p) / denom_p)
+
+        ax_top.scatter(
+            h_vals, g_vals, s=pt_sizes, color=col, alpha=0.85, edgecolors="k", linewidths=0.7,
+            label=f"{label} (Exp)", zorder=4
+        )
+
+        if ax_bot is not None and "pair_count" in sub_df.columns:
+            nom_lags = (
+                sub_df["nominal_lag"].to_numpy(dtype=float)
+                if "nominal_lag" in sub_df.columns
+                else h_vals
+            )
+            lag_step = float(nom_lags[1] - nom_lags[0]) if len(nom_lags) > 1 else (float(nom_lags[0]) if len(nom_lags) > 0 else 10.0)
+            total_group_w = lag_step * 0.75
+            single_bar_w = total_group_w / max(1, len(exp_dict))
+            shift = (idx - (len(exp_dict) - 1) / 2.0) * single_bar_w
+            ax_bot.bar(
+                nom_lags + shift,
+                pairs,
+                width=single_bar_w * 0.92,
+                color=col,
+                alpha=0.75,
+                label=label,
+                edgecolor="k",
+                linewidth=0.4,
+            )
+
+    # Plot fitted model curve if provided
+    if fitted_model is not None:
+        models = [fitted_model] if isinstance(fitted_model, Mapping) else fitted_model
+        for m_idx, m_dict in enumerate(models):
+            c_curve = m_dict.get("fitted_curve")
+            m_col = colors[m_idx % len(colors)]
+            if c_curve is not None and isinstance(c_curve, pd.DataFrame):
+                ax_top.plot(
+                    c_curve["distance"], c_curve["semivariance"],
+                    color=m_col, linestyle="-", linewidth=2.0, zorder=5,
+                    label=f"Fitted {m_dict.get('model', 'Model').capitalize()} (c0={m_dict.get('nugget', 0):.2f}, c={m_dict.get('sill', 0):.2f}, a={m_dict.get('range', 0):.0f}{distance_unit})"
+                )
+            tot_sill = m_dict.get("total_sill")
+            if tot_sill is not None:
+                ax_top.axhline(tot_sill, color=m_col, linestyle="--", alpha=0.6, label=f"Total Sill ({tot_sill:.2f})")
+            a_val = m_dict.get("range")
+            if a_val is not None:
+                ax_top.axvline(a_val, color=m_col, linestyle=":", alpha=0.6, label=f"Range ({a_val:.0f}{distance_unit})")
+
+    ax_top.set_ylabel(f"Semivariance γ(h) ({grade_unit})²", fontsize=10, fontweight="bold")
+    ax_top.set_title(title, fontsize=12, fontweight="bold", pad=10)
+    ax_top.grid(True, linestyle=":", alpha=0.5)
+    ax_top.legend(loc="lower right", framealpha=0.9, fontsize=8)
+    ax_top.set_ylim(bottom=0.0)
+
+    if ax_bot is not None:
+        ax_bot.set_xlabel(f"Separation Distance h ({distance_unit})", fontsize=10, fontweight="bold")
+        ax_bot.set_ylabel("Pairs |N(h)|", fontsize=9, fontweight="bold")
+        ax_bot.grid(True, linestyle=":", alpha=0.5)
+    else:
+        ax_top.set_xlabel(f"Separation Distance h ({distance_unit})", fontsize=10, fontweight="bold")
+
+    plt.tight_layout()
+    return fig, ((ax_top, ax_bot) if ax_bot is not None else ax_top)
 
 
 def _solve_local_simple_kriging_grid(

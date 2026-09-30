@@ -28,6 +28,10 @@ from drs_mining.components.estimation import (
     plot_eda_distributions,
     contact_profile_analysis,
     plot_contact_profile,
+    calculate_downhole_variogram,
+    calculate_experimental_semivariogram,
+    fit_variogram_model,
+    plot_variogram_model,
     ordinary_kriging_grid_estimation,
     calculate_cut_off_grade,
     classify_mineral_resources,
@@ -52,12 +56,13 @@ def generate_synthetic_deposit() -> pd.DataFrame:
     """Generates raw exploration drill core assays across two geological domains."""
     np.random.seed(42)
     records = []
-    hole_ids = [f"DH{i+1:02d}" for i in range(16)]
+    hole_ids = [f"DH{i+1:02d}" for i in range(36)]
 
-    # 16 drillholes arranged on a grid across a contact at x = 200m
+    # 36 drillholes arranged on a 6x6 grid across a contact at x = 200m
+    # 3 columns in SkarnWallRock (x = 75, 125, 175) and 3 columns in PorphyryCore (x = 225, 275, 325)
     for idx, hid in enumerate(hole_ids):
-        col_x = 80.0 + (idx % 4) * 80.0
-        col_y = 80.0 + (idx // 4) * 80.0
+        col_x = 75.0 + (idx % 6) * 50.0
+        col_y = 65.0 + (idx // 6) * 50.0
 
         # Down-hole depth from 0 to 60m with variable core run lengths (0.8m to 2.2m)
         depth = 0.0
@@ -154,7 +159,7 @@ def main():
     # -------------------------------------------------------------------------
     print("\n>>> STAGE 0: DRILLHOLE ASSAY QA/QC VERIFICATION (NI 43-101 Item 11 & JORC Table 1)")
     raw_df = generate_synthetic_deposit()
-    print(f"  • Loaded {len(raw_df)} raw drill core assay intervals across 16 holes.")
+    print(f"  • Loaded {len(raw_df)} raw drill core assay intervals across {raw_df['hole_id'].nunique()} holes.")
     print(f"  • Raw interval lengths: min={raw_df['length'].min():.2f}m, max={raw_df['length'].max():.2f}m.")
 
     crm_df, blanks_df, dup_df = generate_synthetic_qaqc_data(len(raw_df))
@@ -318,10 +323,35 @@ def main():
         print(f"  • Contact profile plot saved to: {contact_plot_path}")
 
     # -------------------------------------------------------------------------
-    # STAGE 4: INTERPOLATION & RESERVE CONVERSION
+    # STAGE 4: SPATIAL CONTINUITY MODELING & INTERPOLATION
     # -------------------------------------------------------------------------
-    print("\n>>> STAGE 4: INTERPOLATION & RESERVE DELINEATION")
-    # Multi-domain Ordinary Kriging: honors Hard Boundary diagnosed in Stage 3
+    print("\n>>> STAGE 4: SPATIAL CONTINUITY MODELING & INTERPOLATION")
+
+    # 1. Down-hole variography to isolate true 3D micro-scale nugget effect c0
+    dh_var = calculate_downhole_variogram(
+        capped_df,
+        lag_distance=2.0,
+        n_lags=5,
+        grade_col="capped_grade",
+        domain_col="domain",
+    )
+    dh_fit = fit_variogram_model(dh_var, model="spherical")
+    c0_global = float(dh_var.attrs["nugget_estimate"])
+    print(f"  • Down-hole Variogram Analysis: Extrapolated 3D Nugget Effect c0 = {c0_global:.3f} (% Cu)^2 (R² = {dh_fit['r2']:.3f}).")
+
+    if not args.no_plot:
+        fig_dh_var, _ = plot_variogram_model(
+            experimental_data=dh_var,
+            fitted_model=dh_fit,
+            grade_unit="% Cu",
+            title="Down-Hole Experimental Semivariogram & Nugget Isolation (CIM §5, SME §4.3)",
+        )
+        dh_var_path = plots_dir / "workflow_downhole_variogram.png"
+        fig_dh_var.savefig(dh_var_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_dh_var)
+        print(f"  • Down-hole variogram plot saved to: {dh_var_path}")
+
+    # 2. Multi-domain Ordinary Kriging: honors Hard Boundary diagnosed in Stage 3
     dh_all = capped_df.groupby(["hole_id", "domain"])[["x", "y", "capped_grade"]].mean().reset_index()
     samples_xy = dh_all[["x", "y"]].to_numpy()
     sample_grades = dh_all["capped_grade"].to_numpy()
@@ -334,14 +364,37 @@ def main():
     grid_pts = np.column_stack([gx.ravel(), gy.ravel()])
     grid_domains = np.where(grid_pts[:, 0] >= 200.0, "PorphyryCore", "SkarnWallRock")
 
+    # Fit domain variogram models
+    domain_models = {}
+    for dom in ["PorphyryCore", "SkarnWallRock"]:
+        sub = dh_all[dh_all["domain"] == dom]
+        exp_dom = calculate_experimental_semivariogram(
+            coords=sub[["x", "y"]].values,
+            grades=sub["capped_grade"].values,
+            lag_distance=50.0,
+            n_lags=4,
+        )
+        fit_dom = fit_variogram_model(
+            exp_dom,
+            model="spherical",
+            fix_nugget=min(c0_global * 0.2, float(exp_dom.attrs["sample_variance"]) * 0.3),
+        )
+        domain_models[dom] = fit_dom
+
+    sill_dict = {dom: max(0.01, float(fit["sill"])) for dom, fit in domain_models.items()}
+    range_dict = {dom: max(50.0, float(fit["range"])) for dom, fit in domain_models.items()}
+    nugget_dict = {dom: max(0.005, float(fit["nugget"])) for dom, fit in domain_models.items()}
+    print(f"  • Porphyry Core Variogram: Spherical (c0={nugget_dict['PorphyryCore']:.3f}, c={sill_dict['PorphyryCore']:.3f}, a={range_dict['PorphyryCore']:.1f}m)")
+    print(f"  • Skarn Wall Rock Variogram: Spherical (c0={nugget_dict['SkarnWallRock']:.3f}, c={sill_dict['SkarnWallRock']:.3f}, a={range_dict['SkarnWallRock']:.1f}m)")
+
     ok_estimates, ok_vars = ordinary_kriging_grid_estimation(
         samples_xy=samples_xy,
         sample_grades=sample_grades,
         grid_points=grid_pts,
-        sill={"PorphyryCore": 0.20, "SkarnWallRock": 0.10},
-        range_param={"PorphyryCore": 120.0, "SkarnWallRock": 80.0},
-        nugget={"PorphyryCore": 0.05, "SkarnWallRock": 0.02},
-        k_neighbors=min(16, len(samples_xy)),
+        sill=sill_dict,
+        range_param=range_dict,
+        nugget=nugget_dict,
+        k_neighbors=min(12, len(samples_xy)),
         sample_domains=sample_domains,
         grid_domains=grid_domains,
     )

@@ -32,6 +32,10 @@ import pandas as pd
 from scipy.spatial import ConvexHull, KDTree
 
 from drs_mining.components.estimation import (
+    calculate_experimental_semivariogram,
+    calculate_directional_semivariograms,
+    fit_variogram_model,
+    plot_variogram_model,
     simple_kriging_grid_estimation,
     ordinary_kriging_grid_estimation,
     inverse_distance_weighting,
@@ -58,82 +62,31 @@ from drs_mining.components.estimation import (
 )
 
 
-def create_sample_deposit() -> tuple[pd.DataFrame, list[tuple[float, float]]]:
-    """Sample copper porphyry exploration drillholes and concession perimeter."""
+def create_sample_deposit(seed: int = 42) -> tuple[pd.DataFrame, list[tuple[float, float]]]:
+    """Sample copper porphyry exploration drillholes and concession perimeter.
+
+    Simulates a realistic 56-hole delineation drilling campaign on a ~60m grid
+    penetrating a zoned porphyry copper deposit (high-grade core decaying to waste halo).
+    """
+    rng = np.random.default_rng(seed)
+    gx = np.linspace(130.0, 570.0, 8)
+    gy = np.linspace(110.0, 480.0, 7)
+    gxx, gyy = np.meshgrid(gx, gy)
+    hx = gxx.ravel() + rng.uniform(-12.0, 12.0, gxx.size)
+    hy = gyy.ravel() + rng.uniform(-12.0, 12.0, gyy.size)
+
+    # Core centered at (360, 290) with anisotropic elongation
+    d_core = np.sqrt(((hx - 360.0) / 130.0) ** 2 + ((hy - 290.0) / 95.0) ** 2)
+    base_grades = 0.22 + 2.15 * np.exp(-0.5 * (d_core ** 2))
+    noise = rng.lognormal(mean=0.0, sigma=0.16, size=len(hx))
+    grades = np.clip(np.round(base_grades * noise, 3), 0.08, 3.50)
+
     drillholes = pd.DataFrame(
         {
-            "hole_id": [
-                "DH01",
-                "DH02",
-                "DH03",
-                "DH04",
-                "DH05",
-                "DH06",
-                "DH07",
-                "DH08",
-                "DH09",
-                "DH10",
-                "DH11",
-                "DH12",
-                "DH13",
-                "DH14",
-                "DH15",
-                "DH16",
-            ],
-            "x": [
-                120.0,
-                240.0,
-                380.0,
-                520.0,
-                150.0,
-                280.0,
-                420.0,
-                560.0,
-                130.0,
-                260.0,
-                400.0,
-                540.0,
-                170.0,
-                300.0,
-                450.0,
-                580.0,
-            ],
-            "y": [
-                120.0,
-                110.0,
-                130.0,
-                140.0,
-                230.0,
-                240.0,
-                220.0,
-                250.0,
-                350.0,
-                360.0,
-                340.0,
-                370.0,
-                460.0,
-                470.0,
-                450.0,
-                480.0,
-            ],
-            "grade": [
-                0.35,
-                0.65,
-                1.10,
-                0.45,
-                0.52,
-                1.55,
-                1.95,
-                0.85,
-                0.40,
-                1.30,
-                1.70,
-                0.72,
-                0.28,
-                0.60,
-                0.95,
-                0.40,
-            ],  # % Cu
+            "hole_id": [f"DH{i+1:02d}" for i in range(len(hx))],
+            "x": np.round(hx, 1),
+            "y": np.round(hy, 1),
+            "grade": grades,
         }
     )
 
@@ -189,8 +142,8 @@ def main():
     parser.add_argument(
         "--max-radius",
         type=float,
-        default=None,
-        help="Maximum search neighborhood radius in meters (default: unlimited)",
+        default=135.0,
+        help="Maximum search neighborhood radius in meters (default: 135m)",
     )
     parser.add_argument(
         "--variogram",
@@ -220,13 +173,19 @@ def main():
     parser.add_argument(
         "--k-neighbors",
         type=int,
-        default=16,
-        help="Number of nearest drillhole neighbors to query per block (default: 16)",
+        default=12,
+        help="Number of nearest drillhole neighbors to query per block (default: 12)",
+    )
+    parser.add_argument(
+        "--fit-variogram",
+        action="store_true",
+        default=True,
+        help="Fit variogram model directly from empirical drillhole assays (default: True)",
     )
     parser.add_argument(
         "--save-plot",
         type=str,
-        default="plots/kriging_estimation_comparison.png",
+        default=str(REPO_ROOT / "plots" / "kriging_estimation_comparison.png"),
         help="Output image path for multi-panel comparison figure",
     )
     parser.add_argument(
@@ -297,7 +256,53 @@ def main():
     )
     print(f"High-Grade Drilling Bias Removed: {bias_removed_pct:+.1f}%")
 
-    # 3. Spatial Audit: Interpolation vs. Extrapolation
+    # 3. Exploratory Variogram Analysis & Curve Fitting (SME Handbook §4.3)
+    print("\n--- Exploratory Variography & Model Fitting (SME §4.3) ---")
+    exp_var_df = calculate_experimental_semivariogram(
+        coords=samples_xy,
+        grades=sample_grades,
+        lag_distance=60.0,
+        n_lags=6,
+    )
+    directional_vars = calculate_directional_semivariograms(
+        coords=samples_xy,
+        grades=sample_grades,
+        directions=[0.0, 45.0, 90.0, 135.0],
+        lag_distance=60.0,
+        n_lags=6,
+    )
+    if args.fit_variogram:
+        fitted_var = fit_variogram_model(
+            experimental_df=exp_var_df,
+            model=args.variogram,
+            fix_total_sill=float(opt_declust_var) if opt_declust_var > 0 else None,
+            weighting_scheme="cressie",
+        )
+        args.nugget = max(0.01, float(fitted_var["nugget"]))
+        args.sill = max(0.01, float(fitted_var["sill"]))
+        args.range = max(20.0, float(fitted_var["range"]))
+        print(
+            f"Fitted Empirical Variogram ({args.variogram.title()}): c0={args.nugget:.3f}, c={args.sill:.3f}, a={args.range:.1f}m (R²={fitted_var['r2']:.3f}, RMSE={fitted_var['rmse']:.4f})"
+        )
+    else:
+        fitted_var = None
+        print(f"User-specified Variogram: c0={args.nugget:.3f}, c={args.sill:.3f}, a={args.range:.1f}m")
+
+    if not args.no_plot:
+        plots_dir = REPO_ROOT / "plots"
+        plots_dir.mkdir(parents=True, exist_ok=True)
+        fig_var, _ = plot_variogram_model(
+            experimental_data=directional_vars,
+            fitted_model=fitted_var,
+            grade_unit="% Cu",
+            title=f"Drillhole Experimental Semivariograms & Fitted {args.variogram.title()} Model (SME §4.3)",
+        )
+        var_path = plots_dir / "kriging_variogram_model.png"
+        fig_var.savefig(var_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_var)
+        print(f"Directional variogram suite & model chart saved to: {var_path}")
+
+    # 4. Spatial Audit: Interpolation vs. Extrapolation
     is_interpolated = is_within_convex_hull(samples_xy, grid_points)
     n_interpolated = int(is_interpolated.sum())
     n_extrapolated = len(grid_points) - n_interpolated
