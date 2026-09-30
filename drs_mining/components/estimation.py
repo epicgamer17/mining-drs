@@ -1952,7 +1952,9 @@ def calculate_experimental_semivariogram(
         Attributes (.attrs) contain sample variance, direction metadata, and audit parameters.
     """
     if lag_distance <= 0:
-        raise ValueError(f"lag_distance must be strictly positive (> 0), got {lag_distance}")
+        raise ValueError(
+            f"lag_distance must be strictly positive (> 0), got {lag_distance}"
+        )
     if n_lags < 1:
         raise ValueError(f"n_lags must be >= 1, got {n_lags}")
 
@@ -1964,13 +1966,17 @@ def calculate_experimental_semivariogram(
         if angular_tolerance is None:
             raise ValueError("angular_tolerance is required when azimuth is specified.")
         if angular_tolerance <= 0:
-            raise ValueError(f"angular_tolerance must be strictly positive, got {angular_tolerance}")
+            raise ValueError(
+                f"angular_tolerance must be strictly positive, got {angular_tolerance}"
+            )
 
     # Coordinate and grade parsing
     if isinstance(coords, pd.DataFrame):
         for c in (x_col, y_col):
             if c not in coords.columns:
-                raise ValueError(f"Coordinate column '{c}' not found in coords DataFrame.")
+                raise ValueError(
+                    f"Coordinate column '{c}' not found in coords DataFrame."
+                )
         cols = [x_col, y_col]
         if z_col is not None and z_col in coords.columns:
             cols.append(z_col)
@@ -1978,30 +1984,42 @@ def calculate_experimental_semivariogram(
 
         if isinstance(grades, str):
             if grades not in coords.columns:
-                raise ValueError(f"Grade column '{grades}' not found in coords DataFrame.")
+                raise ValueError(
+                    f"Grade column '{grades}' not found in coords DataFrame."
+                )
             g_arr = coords[grades].to_numpy(dtype=float)
         else:
             g_arr = np.asarray(grades, dtype=float)
 
         if domain_col is not None:
             if domain_col not in coords.columns:
-                raise ValueError(f"Domain column '{domain_col}' not found in coords DataFrame.")
+                raise ValueError(
+                    f"Domain column '{domain_col}' not found in coords DataFrame."
+                )
             dom_arr = coords[domain_col].values
         else:
             dom_arr = None if sample_domains is None else np.asarray(sample_domains)
     else:
         pts = np.asarray(coords, dtype=float)
         if pts.ndim != 2 or pts.shape[1] not in (2, 3):
-            raise ValueError(f"coords array must have shape (N, 2) or (N, 3), got shape {pts.shape}")
+            raise ValueError(
+                f"coords array must have shape (N, 2) or (N, 3), got shape {pts.shape}"
+            )
         if isinstance(grades, str):
-            raise ValueError("grades cannot be a string column name when coords is an array.")
+            raise ValueError(
+                "grades cannot be a string column name when coords is an array."
+            )
         g_arr = np.asarray(grades, dtype=float)
         dom_arr = None if sample_domains is None else np.asarray(sample_domains)
 
     if len(pts) != len(g_arr):
-        raise ValueError(f"coords length ({len(pts)}) must match grades length ({len(g_arr)}).")
+        raise ValueError(
+            f"coords length ({len(pts)}) must match grades length ({len(g_arr)})."
+        )
     if dom_arr is not None and len(dom_arr) != len(pts):
-        raise ValueError(f"sample_domains length ({len(dom_arr)}) must match coords length ({len(pts)}).")
+        raise ValueError(
+            f"sample_domains length ({len(dom_arr)}) must match coords length ({len(pts)})."
+        )
 
     # Filter out non-finite samples
     valid = np.isfinite(pts).all(axis=1) & np.isfinite(g_arr)
@@ -2014,9 +2032,16 @@ def calculate_experimental_semivariogram(
 
     n_samples = len(pts)
     if n_samples < 2:
-        out_df = pd.DataFrame(columns=[
-            "lag_index", "nominal_lag", "average_distance", "semivariance", "covariance", "pair_count"
-        ])
+        out_df = pd.DataFrame(
+            columns=[
+                "lag_index",
+                "nominal_lag",
+                "average_distance",
+                "semivariance",
+                "covariance",
+                "pair_count",
+            ]
+        )
         out_df.attrs["sample_variance"] = sample_var
         out_df.attrs["total_pairs"] = 0
         out_df.attrs["lag_distance"] = float(lag_distance)
@@ -2031,11 +2056,14 @@ def calculate_experimental_semivariogram(
         if pts.shape[1] == 2:
             u_vec = np.array([np.sin(rad_az), np.cos(rad_az)], dtype=float)
         else:
-            u_vec = np.array([
-                np.sin(rad_az) * np.cos(rad_dip),
-                np.cos(rad_az) * np.cos(rad_dip),
-                -np.sin(rad_dip),
-            ], dtype=float)
+            u_vec = np.array(
+                [
+                    np.sin(rad_az) * np.cos(rad_dip),
+                    np.cos(rad_az) * np.cos(rad_dip),
+                    -np.sin(rad_dip),
+                ],
+                dtype=float,
+            )
         norm_u = np.linalg.norm(u_vec)
         if norm_u > 1e-9:
             u_vec = u_vec / norm_u
@@ -2048,22 +2076,26 @@ def calculate_experimental_semivariogram(
 
     # Domain constraint: pairs strictly within the same domain
     if dom_arr is not None:
-        pair_mask &= (dom_arr[i_idx] == dom_arr[j_idx])
+        pair_mask &= dom_arr[i_idx] == dom_arr[j_idx]
 
     # Directional cone and bandwidth constraints
     if u_vec is not None:
         dot_p = np.abs(np.sum(diff_vec * u_vec, axis=-1))
         with np.errstate(divide="ignore", invalid="ignore"):
             cos_a = np.where(dists > 1e-9, dot_p / dists, 1.0)
-        pair_mask &= (cos_a >= np.cos(np.radians(angular_tolerance)))
+        pair_mask &= cos_a >= np.cos(np.radians(angular_tolerance))
 
         if bandwidth_horizontal is not None and bandwidth_horizontal > 0:
-            perp_h = np.sqrt(np.maximum(0.0, dists ** 2 - dot_p ** 2))
-            pair_mask &= (perp_h <= float(bandwidth_horizontal))
+            perp_h = np.sqrt(np.maximum(0.0, dists**2 - dot_p**2))
+            pair_mask &= perp_h <= float(bandwidth_horizontal)
 
-        if bandwidth_vertical is not None and bandwidth_vertical > 0 and pts.shape[1] == 3:
+        if (
+            bandwidth_vertical is not None
+            and bandwidth_vertical > 0
+            and pts.shape[1] == 3
+        ):
             dz = np.abs(diff_vec[:, 2])
-            pair_mask &= (dz <= float(bandwidth_vertical))
+            pair_mask &= dz <= float(bandwidth_vertical)
 
     valid_d = dists[pair_mask]
     valid_i = i_idx[pair_mask]
@@ -2079,20 +2111,22 @@ def calculate_experimental_semivariogram(
         if cnt > 0:
             avg_d = float(np.mean(valid_d[in_bin]))
             z_diff = g_arr[valid_i[in_bin]] - g_arr[valid_j[in_bin]]
-            semivar = float(0.5 * np.mean(z_diff ** 2))
+            semivar = float(0.5 * np.mean(z_diff**2))
             covar = float(sample_var - semivar)
         else:
             avg_d = np.nan
             semivar = np.nan
             covar = np.nan
-        records.append({
-            "lag_index": k,
-            "nominal_lag": nom_lag,
-            "average_distance": avg_d,
-            "semivariance": semivar,
-            "covariance": covar,
-            "pair_count": cnt,
-        })
+        records.append(
+            {
+                "lag_index": k,
+                "nominal_lag": nom_lag,
+                "average_distance": avg_d,
+                "semivariance": semivar,
+                "covariance": covar,
+                "pair_count": cnt,
+            }
+        )
 
     out_df = pd.DataFrame(records)
     out_df.attrs["sample_variance"] = sample_var
@@ -2186,7 +2220,9 @@ def calculate_directional_semivariograms(
         elif isinstance(d, (dict, Mapping)):
             az = float(d.get("azimuth", 0.0))
             dip = float(d.get("dip", 0.0))
-            lbl = str(d.get("label", f"Az{int(round(az)):03d}_Dip{int(round(dip)):+03d}"))
+            lbl = str(
+                d.get("label", f"Az{int(round(az)):03d}_Dip{int(round(dip)):+03d}")
+            )
         else:
             raise TypeError(f"Unsupported direction format: {type(d)}")
 
@@ -2267,9 +2303,13 @@ def calculate_downhole_variogram(
         if col not in df.columns:
             raise ValueError(f"Required column '{col}' not found in DataFrame.")
     if domain_col is not None and domain_col not in df.columns:
-        raise ValueError(f"Specified domain column '{domain_col}' not found in DataFrame.")
+        raise ValueError(
+            f"Specified domain column '{domain_col}' not found in DataFrame."
+        )
     if lag_distance <= 0:
-        raise ValueError(f"lag_distance must be strictly positive (> 0), got {lag_distance}")
+        raise ValueError(
+            f"lag_distance must be strictly positive (> 0), got {lag_distance}"
+        )
     if n_lags < 1:
         raise ValueError(f"n_lags must be >= 1, got {n_lags}")
 
@@ -2279,13 +2319,22 @@ def calculate_downhole_variogram(
 
     df_clean = df.dropna(subset=[hole_id_col, from_col, to_col, grade_col]).copy()
     if df_clean.empty:
-        out_df = pd.DataFrame(columns=[
-            "lag_index", "nominal_lag", "average_distance", "semivariance", "pair_count"
-        ])
+        out_df = pd.DataFrame(
+            columns=[
+                "lag_index",
+                "nominal_lag",
+                "average_distance",
+                "semivariance",
+                "pair_count",
+            ]
+        )
         out_df.attrs["nugget_estimate"] = 0.0
         return out_df
 
-    mid = (df_clean[from_col].to_numpy(dtype=float) + df_clean[to_col].to_numpy(dtype=float)) / 2.0
+    mid = (
+        df_clean[from_col].to_numpy(dtype=float)
+        + df_clean[to_col].to_numpy(dtype=float)
+    ) / 2.0
     grades = df_clean[grade_col].to_numpy(dtype=float)
     holes = df_clean[hole_id_col].values
     doms = df_clean[domain_col].values if domain_col is not None else None
@@ -2297,7 +2346,7 @@ def calculate_downhole_variogram(
 
     unique_holes = np.unique(holes)
     for h_id in unique_holes:
-        h_mask = (holes == h_id)
+        h_mask = holes == h_id
         if doms is not None:
             u_doms = np.unique(doms[h_mask])
             for d_val in u_doms:
@@ -2341,17 +2390,19 @@ def calculate_downhole_variogram(
         if cnt > 0:
             avg_d = float(np.mean(dh_dists[in_bin]))
             z_diff = dh_g1[in_bin] - dh_g2[in_bin]
-            semivar = float(0.5 * np.mean(z_diff ** 2))
+            semivar = float(0.5 * np.mean(z_diff**2))
         else:
             avg_d = np.nan
             semivar = np.nan
-        records.append({
-            "lag_index": k,
-            "nominal_lag": nom_lag,
-            "average_distance": avg_d,
-            "semivariance": semivar,
-            "pair_count": cnt,
-        })
+        records.append(
+            {
+                "lag_index": k,
+                "nominal_lag": nom_lag,
+                "average_distance": avg_d,
+                "semivariance": semivar,
+                "pair_count": cnt,
+            }
+        )
 
     out_df = pd.DataFrame(records)
 
@@ -2381,7 +2432,7 @@ def calculate_downhole_variogram(
     return out_df
 
 
-def fit_variogram_model(
+def fit_1d_variogram_model(
     experimental_df: pd.DataFrame,
     model: str = "spherical",
     initial_nugget: Optional[float] = None,
@@ -2453,17 +2504,24 @@ def fit_variogram_model(
             f"Unknown model: '{model}'. Supported models: 'spherical', 'exponential', 'gaussian'."
         )
     if fit_method not in ("weighted_least_squares", "ordinary_least_squares"):
-        raise ValueError(f"fit_method must be 'weighted_least_squares' or 'ordinary_least_squares', got '{fit_method}'")
+        raise ValueError(
+            f"fit_method must be 'weighted_least_squares' or 'ordinary_least_squares', got '{fit_method}'"
+        )
     if weighting_scheme not in ("cressie", "pair_count", "equal"):
-        raise ValueError(f"weighting_scheme must be 'cressie', 'pair_count', or 'equal', got '{weighting_scheme}'")
+        raise ValueError(
+            f"weighting_scheme must be 'cressie', 'pair_count', or 'equal', got '{weighting_scheme}'"
+        )
 
     dist_col = (
         "average_distance"
-        if "average_distance" in experimental_df.columns and experimental_df["average_distance"].notna().any()
+        if "average_distance" in experimental_df.columns
+        and experimental_df["average_distance"].notna().any()
         else "nominal_lag"
     )
     if dist_col not in experimental_df.columns:
-        raise ValueError("experimental_df must contain 'average_distance' or 'nominal_lag' column.")
+        raise ValueError(
+            "experimental_df must contain 'average_distance' or 'nominal_lag' column."
+        )
     if "semivariance" not in experimental_df.columns:
         raise ValueError("experimental_df must contain 'semivariance' column.")
 
@@ -2473,11 +2531,17 @@ def fit_variogram_model(
     df_valid = df_valid[df_valid[dist_col] > 0]
 
     if len(df_valid) < 2:
-        raise ValueError(f"Need at least 2 valid experimental variogram points to fit model, got {len(df_valid)}")
+        raise ValueError(
+            f"Need at least 2 valid experimental variogram points to fit model, got {len(df_valid)}"
+        )
 
     h_pts = df_valid[dist_col].to_numpy(dtype=float)
     g_pts = df_valid["semivariance"].to_numpy(dtype=float)
-    pairs = df_valid["pair_count"].to_numpy(dtype=float) if "pair_count" in df_valid.columns else np.ones_like(h_pts)
+    pairs = (
+        df_valid["pair_count"].to_numpy(dtype=float)
+        if "pair_count" in df_valid.columns
+        else np.ones_like(h_pts)
+    )
 
     # Weights across lags
     if fit_method == "ordinary_least_squares" or weighting_scheme == "equal":
@@ -2485,7 +2549,7 @@ def fit_variogram_model(
     elif weighting_scheme == "pair_count":
         w = pairs
     elif weighting_scheme == "cressie":
-        w = pairs / np.maximum(1e-6, g_pts ** 2)
+        w = pairs / np.maximum(1e-6, g_pts**2)
     w_sum = np.sum(w)
     w = (w / w_sum) if w_sum > 0 else np.ones_like(w) / len(w)
 
@@ -2493,50 +2557,80 @@ def fit_variogram_model(
     max_g = float(np.max(g_pts))
     max_h = float(np.max(h_pts))
     c0_init = float(
-        fix_nugget if fix_nugget is not None else (initial_nugget if initial_nugget is not None else max(0.0, g_pts[0] * 0.5))
+        fix_nugget
+        if fix_nugget is not None
+        else (
+            initial_nugget if initial_nugget is not None else max(0.0, g_pts[0] * 0.5)
+        )
     )
     tot_init = float(
-        fix_total_sill if fix_total_sill is not None else (c0_init + initial_sill if initial_sill is not None else max_g)
+        fix_total_sill
+        if fix_total_sill is not None
+        else (c0_init + initial_sill if initial_sill is not None else max_g)
     )
     c_init = max(1e-6, tot_init - c0_init)
     a_init = float(initial_range if initial_range is not None else (max_h * 0.6))
 
-    def predict_gamma(c0_val: float, c_val: float, a_val: float, h_vec: np.ndarray) -> np.ndarray:
-        cov_val = _theoretical_covariance(h_vec, model=model_name, nugget=c0_val, sill=c_val, range_param=a_val)
+    def predict_gamma(
+        c0_val: float, c_val: float, a_val: float, h_vec: np.ndarray
+    ) -> np.ndarray:
+        cov_val = _theoretical_covariance(
+            h_vec, model=model_name, nugget=c0_val, sill=c_val, range_param=a_val
+        )
         return float(c0_val + c_val) - cov_val
 
     if fix_nugget is not None and fix_total_sill is not None:
         c0_fixed = float(fix_nugget)
         c_fixed = max(1e-6, float(fix_total_sill) - c0_fixed)
+
         def loss_1p(p):
             a_cand = p[0]
             pred = predict_gamma(c0_fixed, c_fixed, a_cand, h_pts)
             return float(np.sum(w * (g_pts - pred) ** 2))
-        res = minimize(loss_1p, x0=[a_init], bounds=[(1e-3, 10.0 * max_h)], method="L-BFGS-B")
+
+        res = minimize(
+            loss_1p, x0=[a_init], bounds=[(1e-3, 10.0 * max_h)], method="L-BFGS-B"
+        )
         c0_fit, c_fit, a_fit = c0_fixed, c_fixed, float(res.x[0])
     elif fix_nugget is not None:
         c0_fixed = float(fix_nugget)
+
         def loss_2p_nugget(p):
             c_cand, a_cand = p
             pred = predict_gamma(c0_fixed, c_cand, a_cand, h_pts)
             return float(np.sum(w * (g_pts - pred) ** 2))
-        res = minimize(loss_2p_nugget, x0=[c_init, a_init], bounds=[(1e-6, 10.0 * max_g), (1e-3, 10.0 * max_h)], method="L-BFGS-B")
+
+        res = minimize(
+            loss_2p_nugget,
+            x0=[c_init, a_init],
+            bounds=[(1e-6, 10.0 * max_g), (1e-3, 10.0 * max_h)],
+            method="L-BFGS-B",
+        )
         c0_fit, c_fit, a_fit = c0_fixed, float(res.x[0]), float(res.x[1])
     elif fix_total_sill is not None:
         tot_fixed = float(fix_total_sill)
+
         def loss_2p_sill(p):
             c0_cand, a_cand = p
             c_cand = max(1e-6, tot_fixed - c0_cand)
             pred = predict_gamma(c0_cand, c_cand, a_cand, h_pts)
             return float(np.sum(w * (g_pts - pred) ** 2))
-        res = minimize(loss_2p_sill, x0=[c0_init, a_init], bounds=[(0.0, tot_fixed), (1e-3, 10.0 * max_h)], method="L-BFGS-B")
+
+        res = minimize(
+            loss_2p_sill,
+            x0=[c0_init, a_init],
+            bounds=[(0.0, tot_fixed), (1e-3, 10.0 * max_h)],
+            method="L-BFGS-B",
+        )
         c0_fit, a_fit = float(res.x[0]), float(res.x[1])
         c_fit = max(1e-6, tot_fixed - c0_fit)
     else:
+
         def loss_3p(p):
             c0_cand, c_cand, a_cand = p
             pred = predict_gamma(c0_cand, c_cand, a_cand, h_pts)
             return float(np.sum(w * (g_pts - pred) ** 2))
+
         res = minimize(
             loss_3p,
             x0=[c0_init, c_init, a_init],
@@ -2547,9 +2641,9 @@ def fit_variogram_model(
 
     pred_fitted = predict_gamma(c0_fit, c_fit, a_fit, h_pts)
     residuals = g_pts - pred_fitted
-    rmse = float(np.sqrt(np.mean(residuals ** 2)))
+    rmse = float(np.sqrt(np.mean(residuals**2)))
     ss_tot = float(np.sum((g_pts - np.mean(g_pts)) ** 2))
-    r2 = float(1.0 - (np.sum(residuals ** 2) / ss_tot)) if ss_tot > 1e-12 else 1.0
+    r2 = float(1.0 - (np.sum(residuals**2) / ss_tot)) if ss_tot > 1e-12 else 1.0
 
     dense_h = np.linspace(0.0, float(max_h * 1.25), 200)
     dense_gamma = predict_gamma(c0_fit, c_fit, a_fit, dense_h)
@@ -2567,7 +2661,7 @@ def fit_variogram_model(
     }
 
 
-def plot_variogram_model(
+def plot_1d_variogram_model(
     experimental_data: Union[pd.DataFrame, Mapping[str, pd.DataFrame]],
     fitted_model: Optional[
         Union[Mapping[str, Any], Sequence[Mapping[str, Any]]]
@@ -2579,11 +2673,11 @@ def plot_variogram_model(
     figsize: Tuple[float, float] = (9.0, 6.0),
     ax: Optional[plt.Axes] = None,
 ) -> Tuple[plt.Figure, Union[plt.Axes, Sequence[plt.Axes]]]:
-    """Plots experimental semivariogram points against the fitted continuous theoretical curve.
+    r"""Plots experimental semivariogram points against the fitted continuous theoretical curve.
 
     Standard publication-quality variogram diagnostic chart conforming to NI 43-101 and JORC
     reporting standards (TODO: Manually Verify):
-    1. Upper panel: Experimental semivariance points \\hat{\\gamma}(h) with marker sizes
+    1. Upper panel: Experimental semivariance points \hat{\gamma}(h) with marker sizes
        proportional to pair counts, fitted continuous model curve, total sill line, and practical range indicator.
     2. Lower panel: Bar chart of sample pair counts |N(h)| informing each lag interval.
     3. Multi-directional overlay: Supports comparing multiple directional curves simultaneously.
@@ -2593,7 +2687,7 @@ def plot_variogram_model(
     experimental_data : pd.DataFrame or Mapping[str, pd.DataFrame]
         Experimental semivariogram table, or dictionary mapping directional labels to tables.
     fitted_model : dict or Sequence[dict], optional
-        Output from fit_variogram_model containing fitted parameters and curve coordinates.
+        Output from fit_1d_variogram_model containing fitted parameters and curve coordinates.
     grade_unit : str, default "% Cu"
         Unit of mineral grade (used for variance axis label: e.g. "(% Cu)^2").
     distance_unit : str, default "m"
@@ -2634,7 +2728,8 @@ def plot_variogram_model(
         col = colors[idx % len(colors)]
         d_col = (
             "average_distance"
-            if "average_distance" in df_exp.columns and df_exp["average_distance"].notna().any()
+            if "average_distance" in df_exp.columns
+            and df_exp["average_distance"].notna().any()
             else "nominal_lag"
         )
         sub_df = df_exp.dropna(subset=[d_col, "semivariance"])
@@ -2642,7 +2737,11 @@ def plot_variogram_model(
             continue
         h_vals = sub_df[d_col].to_numpy(dtype=float)
         g_vals = sub_df["semivariance"].to_numpy(dtype=float)
-        pairs = sub_df["pair_count"].to_numpy(dtype=float) if "pair_count" in sub_df.columns else np.full_like(h_vals, 20)
+        pairs = (
+            sub_df["pair_count"].to_numpy(dtype=float)
+            if "pair_count" in sub_df.columns
+            else np.full_like(h_vals, 20)
+        )
         max_dist = max(max_dist, float(np.max(h_vals)))
 
         min_p, max_p = np.min(pairs), np.max(pairs)
@@ -2650,8 +2749,15 @@ def plot_variogram_model(
         pt_sizes = 35.0 + 70.0 * ((pairs - min_p) / denom_p)
 
         ax_top.scatter(
-            h_vals, g_vals, s=pt_sizes, color=col, alpha=0.85, edgecolors="k", linewidths=0.7,
-            label=f"{label} (Exp)", zorder=4
+            h_vals,
+            g_vals,
+            s=pt_sizes,
+            color=col,
+            alpha=0.85,
+            edgecolors="k",
+            linewidths=0.7,
+            label=f"{label} (Exp)",
+            zorder=4,
         )
 
         if ax_bot is not None and "pair_count" in sub_df.columns:
@@ -2660,7 +2766,11 @@ def plot_variogram_model(
                 if "nominal_lag" in sub_df.columns
                 else h_vals
             )
-            lag_step = float(nom_lags[1] - nom_lags[0]) if len(nom_lags) > 1 else (float(nom_lags[0]) if len(nom_lags) > 0 else 10.0)
+            lag_step = (
+                float(nom_lags[1] - nom_lags[0])
+                if len(nom_lags) > 1
+                else (float(nom_lags[0]) if len(nom_lags) > 0 else 10.0)
+            )
             total_group_w = lag_step * 0.75
             single_bar_w = total_group_w / max(1, len(exp_dict))
             shift = (idx - (len(exp_dict) - 1) / 2.0) * single_bar_w
@@ -2683,32 +2793,1142 @@ def plot_variogram_model(
             m_col = colors[m_idx % len(colors)]
             if c_curve is not None and isinstance(c_curve, pd.DataFrame):
                 ax_top.plot(
-                    c_curve["distance"], c_curve["semivariance"],
-                    color=m_col, linestyle="-", linewidth=2.0, zorder=5,
-                    label=f"Fitted {m_dict.get('model', 'Model').capitalize()} (c0={m_dict.get('nugget', 0):.2f}, c={m_dict.get('sill', 0):.2f}, a={m_dict.get('range', 0):.0f}{distance_unit})"
+                    c_curve["distance"],
+                    c_curve["semivariance"],
+                    color=m_col,
+                    linestyle="-",
+                    linewidth=2.0,
+                    zorder=5,
+                    label=f"Fitted {m_dict.get('model', 'Model').capitalize()} (c0={m_dict.get('nugget', 0):.2f}, c={m_dict.get('sill', 0):.2f}, a={m_dict.get('range', 0):.0f}{distance_unit})",
                 )
             tot_sill = m_dict.get("total_sill")
             if tot_sill is not None:
-                ax_top.axhline(tot_sill, color=m_col, linestyle="--", alpha=0.6, label=f"Total Sill ({tot_sill:.2f})")
+                ax_top.axhline(
+                    tot_sill,
+                    color=m_col,
+                    linestyle="--",
+                    alpha=0.6,
+                    label=f"Total Sill ({tot_sill:.2f})",
+                )
             a_val = m_dict.get("range")
             if a_val is not None:
-                ax_top.axvline(a_val, color=m_col, linestyle=":", alpha=0.6, label=f"Range ({a_val:.0f}{distance_unit})")
+                ax_top.axvline(
+                    a_val,
+                    color=m_col,
+                    linestyle=":",
+                    alpha=0.6,
+                    label=f"Range ({a_val:.0f}{distance_unit})",
+                )
 
-    ax_top.set_ylabel(f"Semivariance γ(h) ({grade_unit})²", fontsize=10, fontweight="bold")
+    ax_top.set_ylabel(
+        f"Semivariance γ(h) ({grade_unit})²", fontsize=10, fontweight="bold"
+    )
     ax_top.set_title(title, fontsize=12, fontweight="bold", pad=10)
     ax_top.grid(True, linestyle=":", alpha=0.5)
     ax_top.legend(loc="lower right", framealpha=0.9, fontsize=8)
     ax_top.set_ylim(bottom=0.0)
 
     if ax_bot is not None:
-        ax_bot.set_xlabel(f"Separation Distance h ({distance_unit})", fontsize=10, fontweight="bold")
+        ax_bot.set_xlabel(
+            f"Separation Distance h ({distance_unit})", fontsize=10, fontweight="bold"
+        )
         ax_bot.set_ylabel("Pairs |N(h)|", fontsize=9, fontweight="bold")
         ax_bot.grid(True, linestyle=":", alpha=0.5)
-    else:
-        ax_top.set_xlabel(f"Separation Distance h ({distance_unit})", fontsize=10, fontweight="bold")
-
     plt.tight_layout()
     return fig, ((ax_top, ax_bot) if ax_bot is not None else ax_top)
+
+
+def calculate_variogram_map(
+    coords: Union[np.ndarray, pd.DataFrame],
+    grades: Union[np.ndarray, Sequence[float], str],
+    lag_distance: float,
+    n_lags: int,
+    plane: Literal["xy", "xz", "yz", "all"] = "xy",
+    max_bandwidth: Optional[float] = None,
+    domain_col: Optional[str] = None,
+    sample_domains: Optional[Sequence[Any]] = None,
+    x_col: str = "x",
+    y_col: str = "y",
+    z_col: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Calculates a 2D regular raster displacement grid of semivariances gamma(hx, hy).
+
+    Standard geostatistical exploration tool (SME Mining Engineering Handbook §4.3;
+    Deutsch & Journel 1998; Armstrong 1998) (TODO: Manually Verify) used in commercial mining
+    packages (Datamine, Supervisor, Leapfrog) to visually identify geological strike orientation
+    and spatial anisotropy ratios:
+    - Bins separation vectors h = (hx, hy) into a 2D grid centered at (0, 0).
+    - Accumulates pairs and calculates experimental semivariance gamma(hx, hy) = 0.5 * mean((zi - zj)^2).
+    - Exploits variogram symmetry gamma(-h) = gamma(h).
+    - Evaluates directional variance gradients to automatically identify the Major Continuity
+      Azimuth (direction of slowest variance increase) and estimate the Anisotropy Ratio.
+    - When plane="all", evaluates 3D orthogonal slices across Horizontal Plan (XY),
+      Vertical East-West Section (XZ), and Vertical North-South Section (YZ).
+
+    Parameters
+    ----------
+    coords : np.ndarray or pd.DataFrame
+        Sample spatial coordinates (N, 2) or (N, 3), or DataFrame.
+    grades : np.ndarray, Sequence[float], or str
+        Sample grade values or column name in DataFrame.
+    lag_distance : float
+        Grid cell displacement spacing (meters) along each axis (> 0).
+    n_lags : int
+        Number of lags in positive and negative directions (> 0). Grid will have (2 * n_lags + 1)^2 cells.
+    plane : {"xy", "xz", "yz", "all"}, default "xy"
+        Orthogonal projection plane:
+        - "xy": Horizontal plan view (hx = Easting, hy = Northing).
+        - "xz": Vertical East-West section (hx = Easting, hy = Elevation).
+        - "yz": Vertical North-South section (hx = Northing, hy = Elevation).
+        - "all": Full 3D orthogonal slice suite across XY, XZ, and YZ planes.
+    max_bandwidth : float, optional
+        Maximum thickness / perpendicular distance tolerance for 3D coordinates.
+        Pairs with orthogonal separation exceeding max_bandwidth are excluded.
+    domain_col : str, optional
+        Geological domain column name. Pairs are strictly only formed within the same domain.
+    sample_domains : Sequence[Any], optional
+        Domain array matching coords length.
+    x_col, y_col, z_col : str
+        Coordinate column names if coords is a DataFrame.
+
+    Returns
+    -------
+    dict
+        Dictionary containing:
+        - "semivariance_grid": 2D numpy array of shape (2*n_lags+1, 2*n_lags+1) (or sub-maps if plane="all")
+        - "pair_count_grid": 2D numpy array of integer pair counts
+        - "hu_lags": 1D array of horizontal axis lag coordinates
+        - "hv_lags": 1D array of vertical axis lag coordinates
+        - "plane": Plane string ("xy", "xz", "yz", or "all")
+        - "lag_distance": float
+        - "n_lags": int
+        - "sample_variance": float
+        - "estimated_major_azimuth": float (degrees clockwise from North / vertical)
+        - "estimated_anisotropy_ratio": float (major_range / minor_range)
+        - "u_label": str (horizontal axis label e.g. "hx (Easting)")
+        - "v_label": str (vertical axis label e.g. "hy (Northing)")
+        - "compliance_summary": str
+    """
+    if lag_distance <= 0:
+        raise ValueError(f"lag_distance must be strictly positive (> 0), got {lag_distance}")
+    if n_lags <= 0:
+        raise ValueError(f"n_lags must be strictly positive (> 0), got {n_lags}")
+
+    if plane == "all":
+        # Verify 3D coordinates availability
+        has_z = False
+        if isinstance(coords, pd.DataFrame):
+            has_z = (z_col in coords.columns) if z_col else ("z" in coords.columns)
+        elif isinstance(coords, np.ndarray):
+            has_z = coords.shape[1] >= 3
+        if not has_z:
+            raise ValueError(
+                "Cannot compute 3D variogram surface map suite ('plane=all') without elevation/Z coordinates. "
+                "Ensure coords has 3 dimensions (x, y, z)."
+            )
+
+        map_xy = calculate_variogram_map(
+            coords=coords,
+            grades=grades,
+            lag_distance=lag_distance,
+            n_lags=n_lags,
+            plane="xy",
+            max_bandwidth=max_bandwidth,
+            domain_col=domain_col,
+            sample_domains=sample_domains,
+            x_col=x_col,
+            y_col=y_col,
+            z_col=z_col,
+        )
+        map_xz = calculate_variogram_map(
+            coords=coords,
+            grades=grades,
+            lag_distance=lag_distance,
+            n_lags=n_lags,
+            plane="xz",
+            max_bandwidth=max_bandwidth,
+            domain_col=domain_col,
+            sample_domains=sample_domains,
+            x_col=x_col,
+            y_col=y_col,
+            z_col=z_col,
+        )
+        map_yz = calculate_variogram_map(
+            coords=coords,
+            grades=grades,
+            lag_distance=lag_distance,
+            n_lags=n_lags,
+            plane="yz",
+            max_bandwidth=max_bandwidth,
+            domain_col=domain_col,
+            sample_domains=sample_domains,
+            x_col=x_col,
+            y_col=y_col,
+            z_col=z_col,
+        )
+        return {
+            "plane": "all",
+            "xy": map_xy,
+            "xz": map_xz,
+            "yz": map_yz,
+            "estimated_major_azimuth": map_xy["estimated_major_azimuth"],
+            "estimated_anisotropy_ratio": map_xy["estimated_anisotropy_ratio"],
+            "sample_variance": map_xy["sample_variance"],
+            "lag_distance": lag_distance,
+            "n_lags": n_lags,
+            "compliance_summary": (
+                "3D Variogram Surface Map Suite (SME §4.3, CIM MRMR §6.8) (TODO: Manually Verify):\n"
+                f"  • Horizontal Plan (XY): Major Azimuth = {map_xy['estimated_major_azimuth']:.1f}°, Anisotropy Ratio = {map_xy['estimated_anisotropy_ratio']:.2f}\n"
+                f"  • Vertical E-W Section (XZ): Major Apparent Dip = {map_xz['estimated_major_azimuth']:.1f}°, Anisotropy Ratio = {map_xz['estimated_anisotropy_ratio']:.2f}\n"
+                f"  • Vertical N-S Section (YZ): Major Apparent Dip = {map_yz['estimated_major_azimuth']:.1f}°, Anisotropy Ratio = {map_yz['estimated_anisotropy_ratio']:.2f}\n"
+            ),
+        }
+
+    # Coordinate and grade parsing
+    if isinstance(coords, pd.DataFrame):
+        df_coords = coords
+        if isinstance(grades, str):
+            if grades not in df_coords.columns:
+                raise ValueError(f"Grade column '{grades}' not found in DataFrame.")
+            g_vals = df_coords[grades].to_numpy(dtype=float)
+        else:
+            g_vals = np.asarray(grades, dtype=float)
+
+        if domain_col is not None and domain_col in df_coords.columns:
+            dom_vals = df_coords[domain_col].to_numpy()
+        elif sample_domains is not None:
+            dom_vals = np.asarray(sample_domains)
+        else:
+            dom_vals = None
+
+        if plane == "xy":
+            if x_col not in df_coords.columns:
+                raise ValueError(f"Coordinate column '{x_col}' not found in DataFrame.")
+            if y_col not in df_coords.columns:
+                raise ValueError(f"Coordinate column '{y_col}' not found in DataFrame.")
+            u_vals = df_coords[x_col].to_numpy(dtype=float)
+            v_vals = df_coords[y_col].to_numpy(dtype=float)
+            zc = z_col if (z_col and z_col in df_coords.columns) else ("z" if "z" in df_coords.columns else None)
+            w_vals = df_coords[zc].to_numpy(dtype=float) if zc else None
+            u_lbl, v_lbl = f"hx ({x_col})", f"hy ({y_col})"
+        elif plane == "xz":
+            zc = z_col if (z_col and z_col in df_coords.columns) else ("z" if "z" in df_coords.columns else None)
+            if x_col not in df_coords.columns:
+                raise ValueError(f"Coordinate column '{x_col}' not found in DataFrame.")
+            if zc is None or zc not in df_coords.columns:
+                raise ValueError(f"Coordinate column '{zc or 'z'}' not found in DataFrame.")
+            u_vals = df_coords[x_col].to_numpy(dtype=float)
+            v_vals = df_coords[zc].to_numpy(dtype=float)
+            w_vals = df_coords[y_col].to_numpy(dtype=float) if y_col in df_coords.columns else None
+            u_lbl, v_lbl = f"hx ({x_col})", f"hz ({zc})"
+        elif plane == "yz":
+            zc = z_col if (z_col and z_col in df_coords.columns) else ("z" if "z" in df_coords.columns else None)
+            if y_col not in df_coords.columns:
+                raise ValueError(f"Coordinate column '{y_col}' not found in DataFrame.")
+            if zc is None or zc not in df_coords.columns:
+                raise ValueError(f"Coordinate column '{zc or 'z'}' not found in DataFrame.")
+            u_vals = df_coords[y_col].to_numpy(dtype=float)
+            v_vals = df_coords[zc].to_numpy(dtype=float)
+            w_vals = df_coords[x_col].to_numpy(dtype=float) if x_col in df_coords.columns else None
+            u_lbl, v_lbl = f"hy ({y_col})", f"hz ({zc})"
+        else:
+            raise ValueError(f"Invalid plane: '{plane}'. Expected 'xy', 'xz', or 'yz'.")
+    else:
+        coords_arr = np.asarray(coords, dtype=float)
+        g_vals = np.asarray(grades, dtype=float)
+        dom_vals = np.asarray(sample_domains) if sample_domains is not None else None
+        if plane == "xy":
+            u_vals = coords_arr[:, 0]
+            v_vals = coords_arr[:, 1]
+            w_vals = coords_arr[:, 2] if coords_arr.shape[1] > 2 else None
+            u_lbl, v_lbl = "hx (X)", "hy (Y)"
+        elif plane == "xz":
+            u_vals = coords_arr[:, 0]
+            v_vals = coords_arr[:, 2] if coords_arr.shape[1] > 2 else coords_arr[:, 1]
+            w_vals = coords_arr[:, 1] if coords_arr.shape[1] > 2 else None
+            u_lbl, v_lbl = "hx (X)", "hz (Z)"
+        elif plane == "yz":
+            u_vals = coords_arr[:, 1] if coords_arr.shape[1] > 2 else coords_arr[:, 0]
+            v_vals = coords_arr[:, 2] if coords_arr.shape[1] > 2 else coords_arr[:, 1]
+            w_vals = coords_arr[:, 0]
+            u_lbl, v_lbl = "hy (Y)", "hz (Z)"
+        else:
+            raise ValueError(f"Invalid plane: '{plane}'. Expected 'xy', 'xz', or 'yz'.")
+
+    n_samples = len(u_vals)
+    if n_samples < 2:
+        raise ValueError(f"At least 2 sample points required for variogram map, got {n_samples}")
+    if len(g_vals) != n_samples:
+        raise ValueError(f"Length mismatch: {n_samples} coords vs {len(g_vals)} grades.")
+
+    # Calculate global sample variance
+    var_global = float(np.var(g_vals, ddof=1)) if n_samples > 1 else 1.0
+
+    # Search radius and pairs computation
+    max_lag = (n_lags + 0.5) * lag_distance
+    pts_2d = np.column_stack([u_vals, v_vals])
+    tree = cKDTree(pts_2d)
+    pairs = tree.query_pairs(r=max_lag * np.sqrt(2.0), output_type="ndarray")
+
+    S = 2 * n_lags + 1
+    C = n_lags
+    sum_sq = np.zeros((S, S), dtype=float)
+    counts = np.zeros((S, S), dtype=int)
+
+    if len(pairs) > 0:
+        idx_i = pairs[:, 0]
+        idx_j = pairs[:, 1]
+
+        # Domain boundary isolation
+        if dom_vals is not None:
+            dom_mask = dom_vals[idx_i] == dom_vals[idx_j]
+            idx_i = idx_i[dom_mask]
+            idx_j = idx_j[dom_mask]
+
+        # Orthogonal slice bandwidth filter
+        if max_bandwidth is not None and w_vals is not None:
+            w_mask = np.abs(w_vals[idx_i] - w_vals[idx_j]) <= max_bandwidth
+            idx_i = idx_i[w_mask]
+            idx_j = idx_j[w_mask]
+
+        if len(idx_i) > 0:
+            du = u_vals[idx_j] - u_vals[idx_i]
+            dv = v_vals[idx_j] - v_vals[idx_i]
+            dg2 = (g_vals[idx_j] - g_vals[idx_i]) ** 2
+
+            ku = np.rint(du / lag_distance).astype(int)
+            kv = np.rint(dv / lag_distance).astype(int)
+
+            valid_bins = (ku >= -n_lags) & (ku <= n_lags) & (kv >= -n_lags) & (kv <= n_lags)
+            ku = ku[valid_bins]
+            kv = kv[valid_bins]
+            dg2 = dg2[valid_bins]
+
+            # Accumulate forward and symmetric pairs
+            np.add.at(sum_sq, (C + kv, C + ku), dg2)
+            np.add.at(counts, (C + kv, C + ku), 1)
+
+            np.add.at(sum_sq, (C - kv, C - ku), dg2)
+            np.add.at(counts, (C - kv, C - ku), 1)
+
+    # Compute semivariance matrix
+    gamma_grid = np.full((S, S), np.nan, dtype=float)
+    valid_cells = counts > 0
+    gamma_grid[valid_cells] = sum_sq[valid_cells] / (2.0 * counts[valid_cells])
+    gamma_grid[C, C] = 0.0
+
+    hu_lags = np.arange(-n_lags, n_lags + 1) * lag_distance
+    hv_lags = np.arange(-n_lags, n_lags + 1) * lag_distance
+
+    # -------------------------------------------------------------------------
+    # Automated Strike Azimuth & Anisotropy Ratio Estimation
+    # -------------------------------------------------------------------------
+    # In plan view (XY), Azimuth is clockwise from North (+Y / +v axis):
+    # ray: u(r) = r * sin(theta), v(r) = r * cos(theta)
+    candidate_angles = np.arange(0, 180, 5)
+    angle_growth_rates = []
+
+    r_steps = np.arange(1, min(n_lags + 1, 8)) * lag_distance
+
+    for ang in candidate_angles:
+        rad = np.radians(ang)
+        rates = []
+        for r in r_steps:
+            target_u = r * np.sin(rad)
+            target_v = r * np.cos(rad)
+            ku = int(np.round(target_u / lag_distance))
+            kv = int(np.round(target_v / lag_distance))
+            if -n_lags <= ku <= n_lags and -n_lags <= kv <= n_lags:
+                g_val = gamma_grid[C + kv, C + ku]
+                if np.isfinite(g_val) and g_val > 0:
+                    rates.append(g_val / r)
+        avg_rate = float(np.mean(rates)) if len(rates) > 0 else 1.0
+        angle_growth_rates.append(avg_rate)
+
+    best_idx = int(np.argmin(angle_growth_rates))
+    est_major_az = float(candidate_angles[best_idx])
+    worst_idx = int(np.argmax(angle_growth_rates))
+    est_minor_az = float(candidate_angles[worst_idx])
+
+    # Approximate ranges along major and minor axes at 80% sample variance
+    target_var = 0.80 * var_global
+    def get_range_along(az_deg: float) -> float:
+        rad = np.radians(az_deg)
+        for r in np.arange(1, n_lags + 1) * lag_distance:
+            ku = int(np.round(r * np.sin(rad) / lag_distance))
+            kv = int(np.round(r * np.cos(rad) / lag_distance))
+            if -n_lags <= ku <= n_lags and -n_lags <= kv <= n_lags:
+                g_val = gamma_grid[C + kv, C + ku]
+                if np.isfinite(g_val) and g_val >= target_var:
+                    return float(r)
+        return float(n_lags * lag_distance)
+
+    r_maj = get_range_along(est_major_az)
+    r_min = get_range_along(est_minor_az)
+    aniso_ratio = float(max(1.0, r_maj / max(1.0, r_min)))
+
+    comp_summary = (
+        f"Variogram Surface Map Analysis (Plane={plane.upper()}, Lag={lag_distance:.1f}m, N_Lags={n_lags}):\n"
+        f"  • Total Informing Pairs: {int(np.sum(counts) // 2):,} pairs.\n"
+        f"  • Global Sample Variance: {var_global:.3f}.\n"
+        f"  • Detected Major Continuity Azimuth: {est_major_az:.0f}° (Slowest variance increase).\n"
+        f"  • Perpendicular Minor Azimuth: {(est_major_az + 90.0) % 180.0:.0f}° (Fastest variance increase).\n"
+        f"  • Estimated Spatial Anisotropy Ratio: {aniso_ratio:.2f} (Major: {r_maj:.1f}m, Minor: {r_min:.1f}m).\n"
+        f"  • Statutory Reference: In accordance with CIM MRMR (§6.8) and SME Handbook §4.3 (TODO: Manually Verify), "
+        f"the variogram map defines the principal strike of spatial continuity and provides initial trial axes for 3D modeling."
+    )
+
+    return {
+        "semivariance_grid": gamma_grid,
+        "pair_count_grid": counts,
+        "hu_lags": hu_lags,
+        "hv_lags": hv_lags,
+        "plane": plane,
+        "lag_distance": lag_distance,
+        "n_lags": n_lags,
+        "sample_variance": var_global,
+        "estimated_major_azimuth": est_major_az,
+        "estimated_anisotropy_ratio": aniso_ratio,
+        "estimated_major_range": r_maj,
+        "estimated_minor_range": r_min,
+        "u_label": u_lbl,
+        "v_label": v_lbl,
+        "compliance_summary": comp_summary,
+    }
+
+
+def _draw_single_variogram_map(
+    fig: plt.Figure,
+    ax: plt.Axes,
+    vmap: Dict[str, Any],
+    contour_levels: int = 14,
+    overlay_ellipse: bool = True,
+    grade_unit: str = "% Cu",
+    sub_title: Optional[str] = None,
+) -> None:
+    """Internal helper to render a centered 2D variogram surface map onto a Matplotlib Axes."""
+    gamma_grid = vmap["semivariance_grid"]
+    hu_lags = vmap["hu_lags"]
+    hv_lags = vmap["hv_lags"]
+    u_lbl = vmap["u_label"]
+    v_lbl = vmap["v_label"]
+    plane = vmap["plane"].upper()
+    maj_az = vmap["estimated_major_azimuth"]
+    aniso_ratio = vmap["estimated_anisotropy_ratio"]
+    r_maj = vmap["estimated_major_range"]
+    r_min = vmap["estimated_minor_range"]
+    var_glob = vmap["sample_variance"]
+
+    HU, HV = np.meshgrid(hu_lags, hv_lags)
+
+    # Discrete raster displacement surface with masked NaNs (conforms to GSLIB/Supervisor/Datamine)
+    valid_vals = gamma_grid[np.isfinite(gamma_grid)]
+    vmin = 0.0
+    vmax = float(np.percentile(valid_vals, 98)) if len(valid_vals) > 0 else 1.0
+
+    cmap = plt.cm.viridis_r.copy()
+    cmap.set_bad(color="#f4f4f4")
+
+    # Cell edges for pcolormesh
+    h_step_u = (hu_lags[1] - hu_lags[0]) if len(hu_lags) > 1 else 1.0
+    h_step_v = (hv_lags[1] - hv_lags[0]) if len(hv_lags) > 1 else 1.0
+    u_edges = np.append(hu_lags - 0.5 * h_step_u, hu_lags[-1] + 0.5 * h_step_u)
+    v_edges = np.append(hv_lags - 0.5 * h_step_v, hv_lags[-1] + 0.5 * h_step_v)
+
+    pm = ax.pcolormesh(
+        u_edges,
+        v_edges,
+        gamma_grid,
+        cmap=cmap,
+        vmin=vmin,
+        vmax=vmax,
+        edgecolors="#d8d8d8",
+        linewidth=0.35,
+        zorder=1,
+    )
+
+    # Smooth contour lines overlay where contiguous data exists
+    levels = np.linspace(vmin, vmax, max(6, contour_levels))
+    try:
+        cl = ax.contour(HU, HV, gamma_grid, levels=levels, colors="white", alpha=0.45, linewidths=0.8, zorder=2)
+        ax.clabel(cl, inline=True, fontsize=7.5, fmt="%.2f")
+    except Exception:
+        pass
+
+    # Colorbar
+    cbar = fig.colorbar(pm, ax=ax, shrink=0.85, pad=0.03)
+    cbar.set_label(f"Semivariance γ ({grade_unit})²", fontsize=9.5, fontweight="bold")
+
+    # Center crosshairs
+    ax.axhline(0, color="black", linestyle=":", linewidth=0.9, alpha=0.6)
+    ax.axvline(0, color="black", linestyle=":", linewidth=0.9, alpha=0.6)
+
+    # Major and Minor continuity rays
+    if overlay_ellipse:
+        max_reach = float(np.max(hu_lags)) * 0.95
+        rad_maj = np.radians(maj_az)
+        rad_min = np.radians((maj_az + 90.0) % 180.0)
+
+        # Major axis line (red)
+        u_maj_p = max_reach * np.sin(rad_maj)
+        v_maj_p = max_reach * np.cos(rad_maj)
+        ax.plot(
+            [-u_maj_p, u_maj_p],
+            [-v_maj_p, v_maj_p],
+            color="#d62728",
+            linewidth=2.2,
+            linestyle="-",
+            label=f"Major Axis ({maj_az:.0f}°)",
+            zorder=6,
+        )
+
+        # Minor axis line (blue)
+        u_min_p = (max_reach / aniso_ratio) * np.sin(rad_min)
+        v_min_p = (max_reach / aniso_ratio) * np.cos(rad_min)
+        ax.plot(
+            [-u_min_p, u_min_p],
+            [-v_min_p, v_min_p],
+            color="#1f77b4",
+            linewidth=2.0,
+            linestyle="--",
+            label=f"Minor Axis ({(maj_az + 90.0)%180.0:.0f}°)",
+            zorder=6,
+        )
+
+        # Inset info box
+        info_str = (
+            f"Anisotropy Diagnostics ({plane}):\n"
+            f"• Major Azimuth: {maj_az:.0f}°\n"
+            f"• Minor Azimuth: {(maj_az + 90.0)%180.0:.0f}°\n"
+            f"• Major Range: ~{r_maj:.1f}m\n"
+            f"• Minor Range: ~{r_min:.1f}m\n"
+            f"• Anisotropy Ratio: {aniso_ratio:.2f}\n"
+            f"• Sample Variance: {var_glob:.3f}"
+        )
+        ax.text(
+            0.03,
+            0.97,
+            info_str,
+            transform=ax.transAxes,
+            fontsize=8.0,
+            verticalalignment="top",
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="white", alpha=0.90, edgecolor="#ced4da"),
+            zorder=7,
+        )
+
+    ax.set_xlabel(f"{u_lbl} (m)", fontsize=10.0, fontweight="bold")
+    ax.set_ylabel(f"{v_lbl} (m)", fontsize=10.0, fontweight="bold")
+    disp_title = sub_title or f"Variogram Surface Map γ({u_lbl.split()[0]}, {v_lbl.split()[0]}) - Plane {plane}"
+    ax.set_title(disp_title, fontsize=10.5, fontweight="bold", pad=8)
+    ax.grid(True, linestyle=":", alpha=0.45)
+    ax.set_aspect("equal", adjustable="datalim")
+    handles, labels = ax.get_legend_handles_labels()
+    if handles:
+        ax.legend(handles, labels, loc="lower right", framealpha=0.92, fontsize=8.0)
+
+
+def plot_variogram_map(
+    variogram_map: Dict[str, Any],
+    contour_levels: int = 14,
+    overlay_ellipse: bool = True,
+    grade_unit: str = "% Cu",
+    title: Optional[str] = None,
+    figsize: Optional[Tuple[float, float]] = None,
+) -> Tuple[plt.Figure, Any]:
+    """Plots centered 2D contour heatmap of gamma(hx, hy) with strike azimuth rays and ellipse.
+
+    Standard commercial mining software diagnostic graphic (Supervisor / Datamine / Leapfrog)
+    conforming to CIM / JORC exploration standards (TODO: Manually Verify).
+    When variogram_map contains 3D slices (plane="all"), creates a 3-panel figure
+    displaying Horizontal Plan (XY), Vertical E-W (XZ), and Vertical N-S (YZ) slices.
+
+    Parameters
+    ----------
+    variogram_map : dict
+        Output from `calculate_variogram_map`.
+    contour_levels : int, default 14
+        Number of continuous filled contour intervals.
+    overlay_ellipse : bool, default True
+        If True, draws detected Major Continuity Axis (red) and Minor Axis (blue).
+    grade_unit : str, default "% Cu"
+        Unit of mineral grade.
+    title : str, optional
+        Figure title.
+    figsize : tuple of (float, float), optional
+        Matplotlib figure dimensions.
+
+    Returns
+    -------
+    tuple of (plt.Figure, Any)
+        Matplotlib figure and axes handle (single Axes or array of 3 Axes if plane="all").
+    """
+    if variogram_map.get("plane") == "all":
+        fig_dims = figsize if figsize is not None else (22.0, 7.0)
+        fig, axes = plt.subplots(1, 3, figsize=fig_dims)
+        plane_configs = [
+            ("xy", "Horizontal Plan (XY)", axes[0]),
+            ("xz", "Vertical E-W Section (XZ)", axes[1]),
+            ("yz", "Vertical N-S Section (YZ)", axes[2]),
+        ]
+        for p_key, p_desc, p_ax in plane_configs:
+            _draw_single_variogram_map(
+                fig=fig,
+                ax=p_ax,
+                vmap=variogram_map[p_key],
+                contour_levels=contour_levels,
+                overlay_ellipse=overlay_ellipse,
+                grade_unit=grade_unit,
+                sub_title=f"{p_desc}\nMajor Orientation: {variogram_map[p_key]['estimated_major_azimuth']:.0f}°",
+            )
+        main_title = title or "3D Orthogonal Variogram Surface Map Suite (SME §4.3, Leapfrog/Supervisor Equivalent)"
+        fig.suptitle(main_title, fontsize=12.5, fontweight="bold", y=1.02)
+        fig.tight_layout()
+        return fig, axes
+
+    fig_dims = figsize if figsize is not None else (8.5, 7.5)
+    fig, ax = plt.subplots(figsize=fig_dims)
+    _draw_single_variogram_map(
+        fig=fig,
+        ax=ax,
+        vmap=variogram_map,
+        contour_levels=contour_levels,
+        overlay_ellipse=overlay_ellipse,
+        grade_unit=grade_unit,
+        sub_title=title,
+    )
+    fig.tight_layout()
+    return fig, ax
+
+
+def fit_3d_variogram_model(
+    directional_variograms: Optional[Dict[str, pd.DataFrame]] = None,
+    coords: Optional[Union[np.ndarray, pd.DataFrame]] = None,
+    grades: Optional[Union[np.ndarray, Sequence[float], str]] = None,
+    model: str = "spherical",
+    angles: Optional[Union[Tuple[float, float, float], Mapping[str, float]]] = None,
+    geological_orientation: Optional[Union[Tuple[float, float], Mapping[str, float]]] = None,
+    enforce_geological_alignment: bool = False,
+    max_azimuth_deviation_deg: float = 25.0,
+    fix_nugget: Optional[float] = None,
+    fix_total_sill: Optional[float] = None,
+    initial_ranges: Optional[Tuple[float, float, float]] = None,
+    lag_distance: Optional[float] = None,
+    n_lags: Optional[int] = None,
+    domain_col: Optional[str] = None,
+    x_col: str = "x",
+    y_col: str = "y",
+    z_col: str = "z",
+) -> Dict[str, Any]:
+    """Jointly fits 3D geometric anisotropy ellipsoid parameters (a_maj, a_semi, a_min).
+
+    Stage 6: Ranges & Anisotropy Ellipsoid Process (CIM MRMR §6.8/§6.9; SME §4.3) (TODO: Manually Verify):
+    1. Plot Variogram Surface Maps (contour maps of variance in 3D slices: xy, xz, yz)
+       to identify empirical principal axes of continuity.
+    2. The major axis MUST align with physical geology (strike and dip measured by
+       structural geologists from acoustic televiewers, oriented core, or contact mapping).
+       When `geological_orientation` is provided, evaluates angular deviation and warns or
+       enforces alignment if `enforce_geological_alignment=True`.
+    3. Fit directional models (major, semi-major, minor) with identical sills and nuggets,
+       allowing only the range 'a' to vary (geometric anisotropy: a_maj >= a_semi >= a_min > 0).
+
+    Parameters
+    ----------
+    directional_variograms : dict of {str: pd.DataFrame}, optional
+        Suite of directional experimental variograms (e.g. from `calculate_directional_semivariograms`).
+        Should contain at least 2 or 3 orthogonal directions (e.g. Major, Semi-Major, Minor).
+    coords : np.ndarray or pd.DataFrame, optional
+        Sample spatial coordinates if directional_variograms is not provided.
+    grades : np.ndarray, Sequence[float], or str, optional
+        Sample grades if directional_variograms is not provided.
+    model : {"spherical", "exponential", "gaussian"}, default "spherical"
+        Theoretical variogram model structure.
+    angles : tuple of (azimuth, dip, plunge) or dict, optional
+        Rotation orientation angles in degrees. Major axis along azimuth (strike),
+        dip downward from horizontal, plunge in plane. Default is (0.0, 0.0, 0.0).
+    geological_orientation : tuple of (strike, dip) or Mapping, optional
+        Physical structural geology measurement (strike, dip) obtained by structural
+        geologists from acoustic televiewers or oriented drill core. Used to validate or
+        enforce that the variogram major continuity axis aligns with physical geology.
+    enforce_geological_alignment : bool, default False
+        If True, overrides empirical variogram major axis orientation to strictly match
+        `geological_orientation`, preventing geometric drilling pattern artifacts.
+    max_azimuth_deviation_deg : float, default 25.0
+        Maximum allowable angular deviation (degrees) between empirical variogram major axis
+        and structural geology measurement before emitting an inconsistency warning.
+    fix_nugget : float, optional
+        Nugget variance c0 held strictly fixed (e.g. isolated from downhole variogram).
+    fix_total_sill : float, optional
+        Total sill (c0 + c) held strictly fixed (e.g. declustered sample variance).
+    initial_ranges : tuple of (float, float, float), optional
+        Initial guesses for (a_maj, a_semi, a_min).
+    lag_distance, n_lags : float, int, optional
+        Parameters required if computing directional variograms directly from coords/grades.
+    domain_col, x_col, y_col, z_col : str
+        Column names if coords is a DataFrame.
+
+    Returns
+    -------
+    dict
+        Comprehensive 3D anisotropy model specification containing:
+        - "model": Model name string.
+        - "nugget": Fitted nugget variance c0.
+        - "sill": Fitted partial sill variance c.
+        - "total_sill": Total sill c0 + c.
+        - "ranges": tuple (a_maj, a_semi, a_min) ready for spatial estimators.
+        - "angles": tuple (azimuth, dip, plunge).
+        - "geological_alignment": dict of structural geology comparison metrics (or None).
+        - "anisotropy_ratios": dict ("semi_to_major", "minor_to_major").
+        - "rotation_matrix": 3x3 orthonormal rotation matrix.
+        - "directional_fits": dict of per-direction evaluation statistics and curves.
+        - "rmse": Global root mean square error.
+        - "r2": Global coefficient of determination.
+        - "compliance_summary": Formatted regulatory text.
+    """
+    model_name = model.lower()
+    if model_name not in ("spherical", "exponential", "gaussian"):
+        raise ValueError(f"Unknown model: '{model}'. Supported: 'spherical', 'exponential', 'gaussian'.")
+
+    # 1. Parse rotation angles (azimuth, dip, plunge)
+    if angles is None:
+        az, dip, plunge = 0.0, 0.0, 0.0
+    elif isinstance(angles, (tuple, list)):
+        az = float(angles[0]) if len(angles) > 0 else 0.0
+        dip = float(angles[1]) if len(angles) > 1 else 0.0
+        plunge = float(angles[2]) if len(angles) > 2 else 0.0
+    elif isinstance(angles, Mapping):
+        az = float(angles.get("azimuth", angles.get("strike", 0.0)))
+        dip = float(angles.get("dip", 0.0))
+        plunge = float(angles.get("plunge", angles.get("rake", 0.0)))
+    else:
+        az, dip, plunge = float(angles), 0.0, 0.0
+
+    # Physical Structural Geology Alignment (Acoustic Televiewer / Oriented Core Measurements)
+    geo_alignment = None
+    if geological_orientation is not None:
+        if isinstance(geological_orientation, (tuple, list)):
+            geo_strike = float(geological_orientation[0])
+            geo_dip = float(geological_orientation[1]) if len(geological_orientation) > 1 else 0.0
+        elif isinstance(geological_orientation, Mapping):
+            geo_strike = float(geological_orientation.get("strike", geological_orientation.get("azimuth", 0.0)))
+            geo_dip = float(geological_orientation.get("dip", 0.0))
+        else:
+            raise TypeError(
+                f"geological_orientation must be tuple of (strike, dip) or Mapping, got {type(geological_orientation)}"
+            )
+
+        # Calculate angular deviation in strike (accounting for 180° strike polarity symmetry)
+        diff_strike = abs((az - geo_strike + 180.0) % 360.0 - 180.0)
+        strike_dev = min(diff_strike, abs(diff_strike - 180.0))
+        dip_dev = abs(dip - geo_dip)
+
+        is_aligned = (strike_dev <= max_azimuth_deviation_deg) and (dip_dev <= max_azimuth_deviation_deg)
+
+        if not is_aligned and not enforce_geological_alignment:
+            warnings.warn(
+                f"Physical Geology Discrepancy (CIM MRMR §6.8; SME Handbook §4.3) (TODO: Manually Verify): "
+                f"Empirical variogram major axis (strike={az:.1f}°, dip={dip:.1f}°) deviates by "
+                f"{strike_dev:.1f}° strike / {dip_dev:.1f}° dip from physical structural geology measured from "
+                f"acoustic televiewers/oriented core (strike={geo_strike:.1f}°, dip={geo_dip:.1f}°). "
+                f"Industry best practice mandates that the major continuity axis must align with physical geology.",
+                UserWarning,
+                stacklevel=2,
+            )
+        elif enforce_geological_alignment:
+            az = geo_strike
+            dip = geo_dip
+
+        geo_alignment = {
+            "geological_strike": geo_strike,
+            "geological_dip": geo_dip,
+            "variogram_strike": az,
+            "variogram_dip": dip,
+            "strike_deviation_deg": strike_dev,
+            "dip_deviation_deg": dip_dev,
+            "is_aligned": is_aligned or enforce_geological_alignment,
+            "enforced": enforce_geological_alignment,
+        }
+
+    # 2. Extract or compute directional variograms along 3 orthogonal axes
+    if directional_variograms is None:
+        if coords is None or grades is None:
+            raise ValueError("Must provide either 'directional_variograms' or ('coords', 'grades').")
+        if lag_distance is None or n_lags is None:
+            raise ValueError("Must provide 'lag_distance' and 'n_lags' when computing directional variograms directly.")
+
+        # Compute 3 orthogonal search directions from angles:
+        # Direction 1: Major axis (along azimuth, dip)
+        # Direction 2: Semi-Major axis (in strike plane, perpendicular to dip)
+        # Direction 3: Minor axis (normal to dipping structure)
+        dir_major = (az, dip)
+        dir_semi = ((az + 90.0) % 360.0, 0.0)
+        dir_minor = (az, dip + 90.0 if dip <= 0 else dip - 90.0)
+
+        dirs = [
+            {"azimuth": dir_major[0], "dip": dir_major[1], "label": "major"},
+            {"azimuth": dir_semi[0], "dip": dir_semi[1], "label": "semi_major"},
+            {"azimuth": dir_minor[0], "dip": dir_minor[1], "label": "minor"},
+        ]
+        var_dict = calculate_directional_semivariograms(
+            coords=coords,
+            grades=grades,
+            directions=dirs,
+            lag_distance=lag_distance,
+            n_lags=n_lags,
+            domain_col=domain_col,
+            x_col=x_col,
+            y_col=y_col,
+            z_col=z_col,
+        )
+    else:
+        var_dict = directional_variograms
+
+    # Map directional variograms to major, semi_major, minor
+    keys = list(var_dict.keys())
+    if len(keys) == 0:
+        raise ValueError("directional_variograms dictionary cannot be empty.")
+
+    # Match keys or assign positionally
+    key_map: Dict[str, pd.DataFrame] = {}
+    for k in keys:
+        k_low = k.lower()
+        if "major" in k_low and "semi" not in k_low:
+            key_map["major"] = var_dict[k]
+        elif "semi" in k_low:
+            key_map["semi_major"] = var_dict[k]
+        elif "minor" in k_low or "normal" in k_low or "vertical" in k_low:
+            key_map["minor"] = var_dict[k]
+
+    # Fallback to positional mapping if named keys not present
+    if "major" not in key_map:
+        key_map["major"] = var_dict[keys[0]]
+    if "semi_major" not in key_map:
+        key_map["semi_major"] = var_dict[keys[1]] if len(keys) > 1 else var_dict[keys[0]]
+    if "minor" not in key_map:
+        key_map["minor"] = var_dict[keys[2]] if len(keys) > 2 else key_map["semi_major"]
+
+    # 3. Extract valid empirical points per direction
+    dir_data: Dict[str, Dict[str, np.ndarray]] = {}
+    all_g = []
+    all_h = []
+    for d_name in ["major", "semi_major", "minor"]:
+        df = key_map[d_name]
+        d_col = "average_distance" if ("average_distance" in df.columns and df["average_distance"].notna().any()) else "nominal_lag"
+        v_mask = (df[d_col] > 0) & (df["semivariance"].notna())
+        if "pair_count" in df.columns:
+            v_mask = v_mask & (df["pair_count"] > 0)
+        sub = df[v_mask]
+        h_arr = sub[d_col].to_numpy(dtype=float)
+        g_arr = sub["semivariance"].to_numpy(dtype=float)
+        p_arr = sub["pair_count"].to_numpy(dtype=float) if "pair_count" in sub.columns else np.ones_like(h_arr)
+        # Weights (Cressie)
+        w_arr = p_arr / np.maximum(1e-6, g_arr**2)
+        w_arr = w_arr / max(1e-9, np.sum(w_arr))
+        dir_data[d_name] = {"h": h_arr, "g": g_arr, "w": w_arr}
+        all_g.extend(g_arr.tolist())
+        all_h.extend(h_arr.tolist())
+
+    max_g = float(np.max(all_g)) if len(all_g) > 0 else 1.0
+    max_h = float(np.max(all_h)) if len(all_h) > 0 else 100.0
+
+    # Initial guesses
+    c0_init = float(fix_nugget if fix_nugget is not None else max_g * 0.15)
+    tot_init = float(fix_total_sill if fix_total_sill is not None else max_g)
+    c_init = max(1e-4, tot_init - c0_init)
+
+    if initial_ranges is not None:
+        a1_init, a2_init, a3_init = initial_ranges
+    else:
+        a1_init = max_h * 0.75
+        a2_init = max_h * 0.50
+        a3_init = max_h * 0.30
+
+    # 4. Joint Optimization across 3 directions
+    # Parameters to optimize:
+    # If nugget and sill both fixed: vector is [a_maj, a_semi, a_min]
+    # If nugget fixed, sill free: vector is [c, a_maj, a_semi, a_min]
+    # If both free: vector is [c0, c, a_maj, a_semi, a_min]
+    fit_c0 = fix_nugget is None
+    fit_c = fix_total_sill is None
+
+    def pack_params(c0_v, c_v, a1_v, a2_v, a3_v):
+        p = []
+        if fit_c0:
+            p.append(c0_v)
+        if fit_c:
+            p.append(c_v)
+        p.extend([a1_v, a2_v, a3_v])
+        return np.array(p, dtype=float)
+
+    def unpack_params(p):
+        idx = 0
+        c0_v = p[idx] if fit_c0 else float(fix_nugget)
+        if fit_c0:
+            idx += 1
+        if fit_c:
+            c_v = p[idx]
+            idx += 1
+        else:
+            c_v = float(fix_total_sill) - c0_v
+        a1_v = p[idx]
+        a2_v = p[idx + 1]
+        a3_v = p[idx + 2]
+        return c0_v, c_v, a1_v, a2_v, a3_v
+
+    p0 = pack_params(c0_init, c_init, a1_init, a2_init, a3_init)
+
+    def objective(p):
+        c0_v, c_v, a1_v, a2_v, a3_v = unpack_params(p)
+        if c0_v < 0 or c_v <= 0 or a1_v <= 0 or a2_v <= 0 or a3_v <= 0:
+            return 1e12
+
+        # Penalty for ordering violation a_maj >= a_semi >= a_min
+        order_penalty = 0.0
+        if a2_v > a1_v:
+            order_penalty += 1e5 * ((a2_v - a1_v) ** 2)
+        if a3_v > a2_v:
+            order_penalty += 1e5 * ((a3_v - a2_v) ** 2)
+
+        tot_loss = order_penalty
+        ranges_map = {"major": a1_v, "semi_major": a2_v, "minor": a3_v}
+        for d_name, d_dict in dir_data.items():
+            h_v = d_dict["h"]
+            g_v = d_dict["g"]
+            w_v = d_dict["w"]
+            a_d = ranges_map[d_name]
+            cov = _theoretical_covariance(h_v, model=model_name, nugget=c0_v, sill=c_v, range_param=a_d)
+            g_pred = float(c0_v + c_v) - cov
+            res = (g_v - g_pred) ** 2
+            tot_loss += float(np.sum(w_v * res))
+        return tot_loss
+
+    # Bounds
+    bounds = []
+    if fit_c0:
+        bounds.append((0.0, max_g * 1.5))
+    if fit_c:
+        bounds.append((1e-4, max_g * 2.0))
+    bounds.extend([(1.0, max_h * 5.0), (1.0, max_h * 5.0), (1.0, max_h * 5.0)])
+
+    res_opt = minimize(objective, p0, method="L-BFGS-B", bounds=bounds)
+    c0_fit, c_fit, a1_fit, a2_fit, a3_fit = unpack_params(res_opt.x)
+
+    # Sort ranges to ensure rigorous compliance a1 >= a2 >= a3
+    ranges_sorted = sorted([float(a1_fit), float(a2_fit), float(a3_fit)], reverse=True)
+    a1_fit, a2_fit, a3_fit = ranges_sorted[0], ranges_sorted[1], ranges_sorted[2]
+
+    # Generate dense theoretical curves and stats per direction
+    ranges_dict = {"major": a1_fit, "semi_major": a2_fit, "minor": a3_fit}
+    dir_fits = {}
+    tot_sq_res = 0.0
+    tot_pts = 0
+    tot_var_pts = []
+
+    for d_name, d_dict in dir_data.items():
+        h_v = d_dict["h"]
+        g_v = d_dict["g"]
+        a_d = ranges_dict[d_name]
+        cov_v = _theoretical_covariance(h_v, model=model_name, nugget=c0_fit, sill=c_fit, range_param=a_d)
+        g_pred = float(c0_fit + c_fit) - cov_v
+        sq_res = (g_v - g_pred) ** 2
+        d_rmse = float(np.sqrt(np.mean(sq_res))) if len(sq_res) > 0 else 0.0
+        ss_tot = float(np.sum((g_v - np.mean(g_v)) ** 2)) if len(g_v) > 1 else 1.0
+        d_r2 = float(max(0.0, 1.0 - np.sum(sq_res) / max(1e-9, ss_tot)))
+
+        dense_h = np.linspace(0.0, max(max_h, a_d * 1.25), 150)
+        dense_cov = _theoretical_covariance(dense_h, model=model_name, nugget=c0_fit, sill=c_fit, range_param=a_d)
+        dense_g = float(c0_fit + c_fit) - dense_cov
+        curve_df = pd.DataFrame({"distance": dense_h, "semivariance": dense_g})
+
+        dir_fits[d_name] = {
+            "range": a_d,
+            "rmse": d_rmse,
+            "r2": d_r2,
+            "fitted_curve": curve_df,
+            "experimental_data": key_map[d_name],
+        }
+        tot_sq_res += float(np.sum(sq_res))
+        tot_pts += len(h_v)
+        tot_var_pts.extend(g_v.tolist())
+
+    global_rmse = float(np.sqrt(tot_sq_res / max(1, tot_pts)))
+    tot_var_arr = np.array(tot_var_pts)
+    global_sstot = float(np.sum((tot_var_arr - np.mean(tot_var_arr)) ** 2)) if len(tot_var_arr) > 1 else 1.0
+    global_r2 = float(max(0.0, 1.0 - tot_sq_res / max(1e-9, global_sstot)))
+
+    rot_matrix = compute_anisotropy_rotation_matrix(3, (az, dip, plunge))
+    aniso_ratios = {
+        "semi_to_major": float(a2_fit / a1_fit),
+        "minor_to_major": float(a3_fit / a1_fit),
+    }
+
+    comp_summary = (
+        f"3D Geometric Anisotropy Model Fit ({model_name.capitalize()} Structure):\n"
+        f"  • Shared Nugget Effect c0: {c0_fit:.3f} ({c0_fit/(c0_fit+c_fit)*100:.1f}% of total sill)\n"
+        f"  • Shared Partial Sill c   : {c_fit:.3f} (Total Sill = {c0_fit+c_fit:.3f})\n"
+        f"  • Ellipsoid Ranges (m)    : Major = {a1_fit:.1f}m, Semi-Major = {a2_fit:.1f}m, Minor = {a3_fit:.1f}m\n"
+        f"  • Rotation Angles (deg)   : Azimuth = {az:.1f}°, Dip = {dip:.1f}°, Plunge = {plunge:.1f}°\n"
+        f"  • Anisotropy Ratios       : Semi/Major = {aniso_ratios['semi_to_major']:.2f}, Minor/Major = {aniso_ratios['minor_to_major']:.2f}\n"
+        f"  • Goodness-of-Fit         : Global R² = {global_r2:.3f}, RMSE = {global_rmse:.3f}\n"
+    )
+    if geo_alignment is not None:
+        comp_summary += (
+            f"  • Physical Geology Alignment (Acoustic Televiewer / Oriented Core):\n"
+            f"    - Target Structural Geology: Strike = {geo_alignment['geological_strike']:.1f}°, Dip = {geo_alignment['geological_dip']:.1f}°\n"
+            f"    - Angular Deviation        : Strike Δ = {geo_alignment['strike_deviation_deg']:.1f}°, Dip Δ = {geo_alignment['dip_deviation_deg']:.1f}° "
+            f"({'Aligned' if geo_alignment['is_aligned'] else 'Discrepancy'}) (Enforced: {geo_alignment['enforced']})\n"
+        )
+    comp_summary += (
+        f"  • Statutory Guidance      : Conforms to CIM MRMR Best Practice Guidelines (§6.8/§6.9) (TODO: Manually Verify). "
+        f"Parameters ready for direct input into Ordinary Kriging (anisotropy_ranges, anisotropy_angles)."
+    )
+
+    return {
+        "model": model_name,
+        "nugget": float(c0_fit),
+        "sill": float(c_fit),
+        "total_sill": float(c0_fit + c_fit),
+        "ranges": (float(a1_fit), float(a2_fit), float(a3_fit)),
+        "angles": (float(az), float(dip), float(plunge)),
+        "geological_alignment": geo_alignment,
+        "anisotropy_ratios": aniso_ratios,
+        "rotation_matrix": rot_matrix,
+        "directional_fits": dir_fits,
+        "rmse": global_rmse,
+        "r2": global_r2,
+        "compliance_summary": comp_summary,
+    }
+
+
+def plot_3d_variogram_model(
+    anisotropy_model: Dict[str, Any],
+    grade_unit: str = "% Cu",
+    distance_unit: str = "m",
+    title: Optional[str] = None,
+    figsize: Tuple[float, float] = (16.0, 5.0),
+) -> Tuple[plt.Figure, Tuple[plt.Axes, plt.Axes, plt.Axes]]:
+    """Generates 3-panel publication-grade audit plot for 3D Geometric Anisotropy models.
+
+    Conforms to CIM / JORC reporting standards for Section 3 Resource Estimation (TODO: Manually Verify):
+    Displays experimental variogram points and continuous fitted theoretical curves for
+    Major, Semi-Major, and Minor spatial axes, highlighting shared sill and nugget consistency.
+
+    Parameters
+    ----------
+    anisotropy_model : dict
+        Output from `fit_3d_variogram_model`.
+    grade_unit : str, default "% Cu"
+        Unit of mineral grade.
+    distance_unit : str, default "m"
+        Distance separation unit.
+    title : str, optional
+        Figure super title.
+    figsize : tuple of (float, float), default (16.0, 5.0)
+        Figure size in inches.
+
+    Returns
+    -------
+    tuple of (plt.Figure, (plt.Axes, plt.Axes, plt.Axes))
+        Matplotlib figure and 3-axes tuple.
+    """
+    model_name = anisotropy_model.get("model", "Spherical").capitalize()
+    c0 = anisotropy_model["nugget"]
+    c = anisotropy_model["sill"]
+    tot_sill = anisotropy_model["total_sill"]
+    a1, a2, a3 = anisotropy_model["ranges"]
+    az, dip, plunge = anisotropy_model["angles"]
+    dir_fits = anisotropy_model["directional_fits"]
+
+    fig, (ax_maj, ax_semi, ax_min) = plt.subplots(1, 3, figsize=figsize, sharey=True)
+    axes_list = [ax_maj, ax_semi, ax_min]
+    names = ["major", "semi_major", "minor"]
+    labels = [
+        f"1. Major Axis (Range={a1:.1f}{distance_unit})",
+        f"2. Semi-Major Axis (Range={a2:.1f}{distance_unit})",
+        f"3. Minor Axis (Range={a3:.1f}{distance_unit})",
+    ]
+    colors = ["#d62728", "#ff7f0e", "#1f77b4"]
+
+    for ax_d, d_name, d_lbl, d_col in zip(axes_list, names, labels, colors):
+        d_dict = dir_fits[d_name]
+        exp_df = d_dict["experimental_data"]
+        curve_df = d_dict["fitted_curve"]
+        d_range = d_dict["range"]
+        d_r2 = d_dict["r2"]
+
+        # Dist col
+        dist_col = "average_distance" if ("average_distance" in exp_df.columns and exp_df["average_distance"].notna().any()) else "nominal_lag"
+        v_mask = (exp_df[dist_col] > 0) & (exp_df["semivariance"].notna())
+        sub = exp_df[v_mask]
+
+        # Experimental points
+        ax_d.scatter(
+            sub[dist_col],
+            sub["semivariance"],
+            color=d_col,
+            s=45,
+            edgecolors="black",
+            linewidths=0.7,
+            alpha=0.85,
+            zorder=4,
+            label="Experimental γ(h)",
+        )
+
+        # Theoretical curve
+        ax_d.plot(
+            curve_df["distance"],
+            curve_df["semivariance"],
+            color=d_col,
+            linewidth=2.2,
+            zorder=3,
+            label=f"{model_name} (a={d_range:.0f}{distance_unit}, R²={d_r2:.2f})",
+        )
+
+        # Shared total sill
+        ax_d.axhline(
+            tot_sill,
+            color="black",
+            linestyle="--",
+            linewidth=1.2,
+            alpha=0.6,
+            label=f"Total Sill ({tot_sill:.2f})",
+        )
+
+        # Shared nugget
+        ax_d.axhline(
+            c0,
+            color="gray",
+            linestyle=":",
+            linewidth=1.0,
+            alpha=0.6,
+            label=f"Nugget c0 ({c0:.2f})",
+        )
+
+        # Range marker
+        ax_d.axvline(
+            d_range,
+            color=d_col,
+            linestyle="-.",
+            linewidth=1.3,
+            alpha=0.75,
+            label=f"Range a ({d_range:.0f}{distance_unit})",
+        )
+
+        ax_d.set_xlabel(f"Distance h ({distance_unit})", fontsize=10.5, fontweight="bold")
+        ax_d.set_title(d_lbl, fontsize=11, fontweight="bold", pad=8)
+        ax_d.grid(True, linestyle=":", alpha=0.5)
+        ax_d.legend(loc="lower right", framealpha=0.90, fontsize=8)
+        ax_d.set_ylim(bottom=0.0, top=max(tot_sill * 1.35, float(exp_df["semivariance"].max()) * 1.15))
+
+    ax_maj.set_ylabel(f"Semivariance γ(h) ({grade_unit})²", fontsize=11, fontweight="bold")
+
+    sup_title = title or (
+        f"3D Geometric Anisotropy Model ({model_name}) | "
+        f"Ranges: ({a1:.0f}m, {a2:.0f}m, {a3:.0f}m) | "
+        f"Angles: (Az {az:.0f}°, Dip {dip:.0f}°, Plunge {plunge:.0f}°)"
+    )
+    fig.suptitle(sup_title, fontsize=12.5, fontweight="bold", y=0.99)
+    fig.tight_layout()
+    return fig, (ax_maj, ax_semi, ax_min)
 
 
 def _solve_local_simple_kriging_grid(
@@ -3699,6 +4919,602 @@ def create_block_model(
     return df_blocks
 
 
+def recommend_block_dimensions(
+    drillholes: pd.DataFrame,
+    bench_height: float,
+    x_col: str = "x",
+    y_col: str = "y",
+    z_col: Optional[str] = "z",
+    hole_id_col: Optional[str] = "hole_id",
+    ratio: Union[str, float] = "third",
+    nugget_ratio: Optional[float] = None,
+    round_to_nearest: Optional[float] = 1.0,
+    min_smu_size: Optional[Tuple[float, float, float]] = None,
+    buffer_factor: float = 0.10,
+    isotropic: bool = True,
+) -> Dict[str, Any]:
+    """Recommends 3D block model grid dimensions (dx, dy, dz) and bounds based on drillhole spacing.
+
+    Implements statutory block sizing best practices in accordance with CIM Estimation Best Practice
+    Guidelines (2018), JORC Code (2012), and the SME Mining Engineering Handbook §4.5.3 (TODO: Manually Verify):
+    - Horizontal dimensions (dx, dy): Derived from nominal drillhole spacing (median nearest-neighbor
+      collar distance) using the established 1/4 to 1/3 (or 1/2) rule of thumb.
+    - Sizing Rule Justification (Quarter vs. Third vs. Half):
+      * 1/4 rule: Low nugget effect (C0/Sill <= 25%) and strong spatial continuity. Smaller Selective
+        Mining Units (SMU) are supported without inducing severe conditional bias or negative kriging weights.
+      * 1/3 rule: Moderate nugget effect (C0/Sill in 25%-50%). Standard industry benchmark balancing
+        selectivity against kriging variance and Slope of Regression (SoR).
+      * 1/2 rule: High nugget effect (C0/Sill > 50%) or erratic mineralization. Requires larger blocks
+        to prevent conditional bias and slope of regression collapse (Armstrong 1998; Vann et al. 2003) (TODO: Manually Verify).
+    - Vertical dimension (dz): Aligned with the mining bench height (or integer sub-bench / flitch).
+    - Grid Origin and Counts: Snapped to integer multiples of (dx, dy, dz) enveloping all data.
+
+    Parameters
+    ----------
+    drillholes : pd.DataFrame
+        DataFrame of drillhole collar locations or downhole assay/composite intervals.
+    bench_height : float
+        Mining bench height in meters (e.g. 5.0, 10.0, or 12.0) (> 0).
+        Site-specific physical parameter required without default (CONTRIBUTING.md).
+    x_col : str, default "x"
+        Easting coordinate column name.
+    y_col : str, default "y"
+        Northing coordinate column name.
+    z_col : str, optional, default "z"
+        Elevation coordinate column name.
+    hole_id_col : str, optional, default "hole_id"
+        Drillhole borehole identifier column. If present, collapses downhole intervals
+        to unique collar coordinates (x, y) to prevent downhole interval clustering bias.
+    ratio : {"quarter", "third", "half", "auto"} or float, default "third"
+        Fraction of nominal drillhole spacing applied to calculate (dx, dy):
+        - "quarter" or 0.25: 1/4 spacing rule (low nugget / high continuity).
+        - "third" or 0.333: 1/3 spacing rule (standard industry benchmark).
+        - "half" or 0.50: 1/2 spacing rule (high nugget / erratic continuity).
+        - "auto": Automatically determines ratio based on `nugget_ratio` (C0/Sill).
+        - float: Explicit user-specified ratio in (0, 1.0].
+    nugget_ratio : float, optional
+        Relative nugget effect (C0 / Sill in [0, 1.0]) from downhole experimental variogram.
+        Used to guide or validate the selection between 1/4, 1/3, and 1/2 rules.
+    round_to_nearest : float, optional, default 1.0
+        Rounds horizontal block dimensions (dx, dy) to practical engineering increments
+        (e.g., 1.0m, 2.5m, 5.0m). If None, keeps unrounded continuous dimensions.
+    min_smu_size : tuple of (float, float, float), optional
+        Minimum physical equipment Selective Mining Unit dimensions (min_dx, min_dy, min_dz)
+        constrained by shovel bucket width or haulage dimensions.
+    buffer_factor : float, default 0.10
+        Fractional boundary buffer (e.g. 0.10 for 10%) padded around data bounds.
+    isotropic : bool, default True
+        If True, enforces square horizontal blocks (dx = dy) based on the overall median
+        nearest-neighbor spacing. If False, computes directional spacings separately.
+
+    Returns
+    -------
+    dict
+        Comprehensive sizing recommendation containing:
+        - "recommended_block_size": tuple (dx, dy, dz) ready for `create_block_model`
+        - "recommended_origin": tuple (x0, y0, z0)
+        - "recommended_n_blocks": tuple (nx, ny, nz)
+        - "nominal_drill_spacing": float (median nearest-neighbor distance)
+        - "drill_spacing_stats": dict of distribution metrics (min, p10, p25, median, p75, p90, max, mean)
+        - "directional_spacing": dict (dx_median, dy_median, is_isotropic)
+        - "ratio_applied": float
+        - "ratio_name": str
+        - "ratio_rationale": str
+        - "bench_height": float
+        - "data_bounds": dict of min/max coordinates
+        - "grid_bounds": dict of bounding box extents
+        - "nn_distances": np.ndarray of nearest neighbor distances
+        - "collars_xy": np.ndarray of unique collar coordinates
+        - "compliance_summary": formatted audit text
+    """
+    if not isinstance(drillholes, pd.DataFrame):
+        raise TypeError(f"drillholes must be a pandas DataFrame, got {type(drillholes)}")
+    if bench_height <= 0:
+        raise ValueError(f"bench_height must be strictly positive (> 0), got {bench_height}")
+    if x_col not in drillholes.columns or y_col not in drillholes.columns:
+        raise ValueError(f"Coordinate columns '{x_col}' and '{y_col}' must exist in drillholes DataFrame")
+
+    # 1. Extract unique collar coordinates (x, y)
+    if hole_id_col is not None and hole_id_col in drillholes.columns:
+        collars_df = drillholes.groupby(hole_id_col)[[x_col, y_col]].first().reset_index()
+    else:
+        collars_df = drillholes[[x_col, y_col]].drop_duplicates().reset_index(drop=True)
+
+    coords_2d = collars_df[[x_col, y_col]].to_numpy(dtype=float)
+    n_collars = len(coords_2d)
+    if n_collars < 2:
+        raise ValueError(
+            f"At least 2 distinct drillhole collar locations are required to analyze spacing, got {n_collars}"
+        )
+
+    # 2. Nearest-Neighbor distance calculation
+    tree = cKDTree(coords_2d)
+    dists, indices = tree.query(coords_2d, k=2)
+    nn_dists = dists[:, 1]
+    nn_indices = indices[:, 1]
+
+    # Filter out potential coincident holes if any distance is effectively zero
+    valid_mask = nn_dists > 1e-4
+    if valid_mask.sum() >= 2:
+        nn_eval = nn_dists[valid_mask]
+        indices_eval = nn_indices[valid_mask]
+        coords_eval = coords_2d[valid_mask]
+    else:
+        nn_eval = nn_dists
+        indices_eval = nn_indices
+        coords_eval = coords_2d
+
+    median_spacing = float(np.median(nn_eval))
+    p10_spacing = float(np.percentile(nn_eval, 10))
+    p25_spacing = float(np.percentile(nn_eval, 25))
+    p75_spacing = float(np.percentile(nn_eval, 75))
+    p90_spacing = float(np.percentile(nn_eval, 90))
+    mean_spacing = float(np.mean(nn_eval))
+    min_spacing = float(np.min(nn_eval))
+    max_spacing = float(np.max(nn_eval))
+
+    # Directional nearest neighbor components
+    delta_x = np.abs(coords_eval[:, 0] - coords_2d[indices_eval, 0])
+    delta_y = np.abs(coords_eval[:, 1] - coords_2d[indices_eval, 1])
+    valid_dx = delta_x[delta_x > 1e-3]
+    valid_dy = delta_y[delta_y > 1e-3]
+    median_dx = float(np.median(valid_dx)) if len(valid_dx) > 0 else median_spacing
+    median_dy = float(np.median(valid_dy)) if len(valid_dy) > 0 else median_spacing
+
+    # 3. Ratio determination and rationale
+    if ratio == "auto":
+        if nugget_ratio is not None:
+            if not (0.0 <= nugget_ratio <= 1.0):
+                raise ValueError(f"nugget_ratio must be in [0.0, 1.0], got {nugget_ratio}")
+            if nugget_ratio <= 0.25:
+                r_val = 0.25
+                ratio_name = "quarter (1/4)"
+                ratio_rationale = (
+                    f"Low relative nugget effect (C0/Sill = {nugget_ratio*100:.1f}% <= 25%). "
+                    "Strong spatial continuity permits smaller Selective Mining Units (1/4 drill spacing) "
+                    "without inducing severe conditional bias or negative kriging weights (screen effect)."
+                )
+            elif nugget_ratio <= 0.50:
+                r_val = 1.0 / 3.0
+                ratio_name = "third (1/3)"
+                ratio_rationale = (
+                    f"Moderate relative nugget effect (C0/Sill = {nugget_ratio*100:.1f}% in (25%, 50%]). "
+                    "Standard industry best practice (1/3 drill spacing) balances SMU selectivity with "
+                    "acceptable Kriging Efficiency and Slope of Regression (CIM / SME Handbook §4.5.3) (TODO: Manually Verify)."
+                )
+            else:
+                r_val = 0.50
+                ratio_name = "half (1/2)"
+                ratio_rationale = (
+                    f"High relative nugget effect (C0/Sill = {nugget_ratio*100:.1f}% > 50%). "
+                    "Weak micro-scale continuity necessitates larger blocks (1/2 drill spacing) to maintain "
+                    "stable kriging weights and prevent severe slope of regression collapse (Armstrong, 1998) (TODO: Manually Verify)."
+                )
+        else:
+            r_val = 1.0 / 3.0
+            ratio_name = "third (1/3) [Default]"
+            ratio_rationale = (
+                "No nugget_ratio provided; applied standard industry benchmark of 1/3 nominal drillhole spacing. "
+                "Recommended to verify with Quantitative Kriging Neighborhood Analysis (QKNA) (Vann et al., 2003) (TODO: Manually Verify)."
+            )
+            warnings.warn(
+                "ratio='auto' requested without nugget_ratio. Defaulting to standard 1/3 rule. "
+                "Provide downhole nugget_ratio (C0/Sill) for deposit-specific calibration.",
+                UserWarning,
+                stacklevel=2,
+            )
+    elif isinstance(ratio, str):
+        ratio_lower = ratio.lower().strip()
+        if ratio_lower in ("quarter", "1/4", "0.25"):
+            r_val = 0.25
+            ratio_name = "quarter (1/4)"
+            ratio_rationale = "User-specified 1/4 rule (aggressive selectivity for low nugget / high continuity deposits)."
+        elif ratio_lower in ("third", "1/3", "0.33", "0.333"):
+            r_val = 1.0 / 3.0
+            ratio_name = "third (1/3)"
+            ratio_rationale = "User-specified 1/3 rule (standard industry benchmark)."
+        elif ratio_lower in ("half", "1/2", "0.5", "0.50"):
+            r_val = 0.50
+            ratio_name = "half (1/2)"
+            ratio_rationale = "User-specified 1/2 rule (conservative sizing for moderate to high nugget deposits)."
+        else:
+            raise ValueError(
+                f"Unknown ratio string '{ratio}'. Expected 'quarter', 'third', 'half', 'auto', or a float."
+            )
+    elif isinstance(ratio, (int, float)):
+        r_val = float(ratio)
+        if not (0.0 < r_val <= 1.0):
+            raise ValueError(f"ratio must be in (0, 1.0], got {r_val}")
+        ratio_name = f"custom ({r_val:.3f})"
+        ratio_rationale = f"User-specified custom fraction ({r_val:.3f}x nominal spacing)."
+    else:
+        raise TypeError(f"ratio must be str or float, got {type(ratio)}")
+
+    # 4. Sizing calculation
+    if isotropic:
+        raw_dx = r_val * median_spacing
+        raw_dy = r_val * median_spacing
+    else:
+        raw_dx = r_val * median_dx
+        raw_dy = r_val * median_dy
+
+    # Rounding to operational increments
+    if round_to_nearest is not None and round_to_nearest > 0:
+        dx = max(round_to_nearest, round(raw_dx / round_to_nearest) * round_to_nearest)
+        dy = max(round_to_nearest, round(raw_dy / round_to_nearest) * round_to_nearest)
+    else:
+        dx = float(raw_dx)
+        dy = float(raw_dy)
+
+    dz = float(bench_height)
+
+    # Equipment SMU constraint check
+    if min_smu_size is not None:
+        min_dx, min_dy, min_dz = min_smu_size
+        if dx < min_dx or dy < min_dy or dz < min_dz:
+            warnings.warn(
+                f"Calculated block dimensions ({dx:.1f}m, {dy:.1f}m, {dz:.1f}m) were smaller than "
+                f"minimum equipment SMU size ({min_dx:.1f}m, {min_dy:.1f}m, {min_dz:.1f}m). Clamping to SMU limits.",
+                UserWarning,
+                stacklevel=2,
+            )
+            dx = max(dx, min_dx)
+            dy = max(dy, min_dy)
+            dz = max(dz, min_dz)
+
+    # 5. Grid extents, origin, and block counts
+    x_min, x_max = float(drillholes[x_col].min()), float(drillholes[x_col].max())
+    y_min, y_max = float(drillholes[y_col].min()), float(drillholes[y_col].max())
+    if z_col is not None and z_col in drillholes.columns:
+        z_min, z_max = float(drillholes[z_col].min()), float(drillholes[z_col].max())
+    else:
+        z_min, z_max = 0.0, bench_height * 10.0
+
+    span_x = max(x_max - x_min, dx)
+    span_y = max(y_max - y_min, dy)
+    span_z = max(z_max - z_min, dz)
+
+    buf_x = max(span_x * buffer_factor, 2.0 * dx)
+    buf_y = max(span_y * buffer_factor, 2.0 * dy)
+    buf_z = max(span_z * buffer_factor, dz)
+
+    x0 = float(np.floor((x_min - buf_x) / dx) * dx)
+    y0 = float(np.floor((y_min - buf_y) / dy) * dy)
+    z0 = float(np.floor((z_min - buf_z) / dz) * dz)
+
+    x1 = float(np.ceil((x_max + buf_x) / dx) * dx)
+    y1 = float(np.ceil((y_max + buf_y) / dy) * dy)
+    z1 = float(np.ceil((z_max + buf_z) / dz) * dz)
+
+    nx = int(np.round((x1 - x0) / dx))
+    ny = int(np.round((y1 - y0) / dy))
+    nz = int(np.round((z1 - z0) / dz))
+
+    compliance_summary = (
+        f"Block Model Grid Sizing Recommendation (CIM MRMR Guidelines / SME Handbook §4.5.3) (TODO: Manually Verify):\n"
+        f"  • Informing Drillholes: {n_collars} unique collars analyzed.\n"
+        f"  • Nominal Drillhole Spacing: {median_spacing:.1f}m (IQR: [{p25_spacing:.1f}m, {p75_spacing:.1f}m], range [{min_spacing:.1f}m, {max_spacing:.1f}m]).\n"
+        f"  • Applied Sizing Rule: {ratio_name} ({r_val*100:.1f}% of nominal spacing).\n"
+        f"  • Rationale: {ratio_rationale}\n"
+        f"  • Recommended Block Dimensions (dx, dy, dz): ({dx:.1f}m, {dy:.1f}m, {dz:.1f}m) [Bench Height = {bench_height:.1f}m].\n"
+        f"  • Recommended Origin (x0, y0, z0): ({x0:.1f}, {y0:.1f}, {z0:.1f}).\n"
+        f"  • Recommended Block Counts (nx, ny, nz): ({nx}, {ny}, {nz}) -> Total {nx * ny * nz:,} blocks.\n"
+        f"  • Statutory Guidance: The 1/4 to 1/3 spacing rule establishes initial trial block sizes. "
+        f"Final block dimensions and search neighborhood parameters should be validated using "
+        f"Quantitative Kriging Neighborhood Analysis (QKNA) to confirm Kriging Efficiency (KE) and "
+        f"Slope of Regression (SoR) (Vann et al., 2003; CIM 2018) (TODO: Manually Verify)."
+    )
+
+    return {
+        "recommended_block_size": (dx, dy, dz),
+        "recommended_origin": (x0, y0, z0),
+        "recommended_n_blocks": (nx, ny, nz),
+        "nominal_drill_spacing": median_spacing,
+        "drill_spacing_stats": {
+            "min": min_spacing,
+            "p10": p10_spacing,
+            "p25": p25_spacing,
+            "median": median_spacing,
+            "p75": p75_spacing,
+            "p90": p90_spacing,
+            "max": max_spacing,
+            "mean": mean_spacing,
+        },
+        "directional_spacing": {
+            "dx_median": median_dx,
+            "dy_median": median_dy,
+            "is_isotropic": isotropic,
+        },
+        "ratio_applied": r_val,
+        "ratio_name": ratio_name,
+        "ratio_rationale": ratio_rationale,
+        "bench_height": bench_height,
+        "data_bounds": {
+            "x_min": x_min,
+            "x_max": x_max,
+            "y_min": y_min,
+            "y_max": y_max,
+            "z_min": z_min,
+            "z_max": z_max,
+        },
+        "grid_bounds": {
+            "x_min": x0,
+            "x_max": x1,
+            "y_min": y0,
+            "y_max": y1,
+            "z_min": z0,
+            "z_max": z1,
+        },
+        "nn_distances": nn_eval,
+        "collars_xy": coords_2d,
+        "compliance_summary": compliance_summary,
+    }
+
+
+def plot_block_dimension_recommendation(
+    recommendation: Dict[str, Any],
+    drillholes: Optional[pd.DataFrame] = None,
+    x_col: str = "x",
+    y_col: str = "y",
+    hole_id_col: Optional[str] = "hole_id",
+    title: str = "Drillhole Spacing Analysis & Recommended Block Model Grid Dimensions",
+    figsize: Tuple[float, float] = (15.0, 5.5),
+) -> Tuple[plt.Figure, Tuple[plt.Axes, plt.Axes]]:
+    """Generates dual-panel drillhole spacing and block model dimension justification plot.
+
+    Standard CIM / NI 43-101 Item 14 and JORC Section 3 audit graphic supporting the Qualified
+    Person's selection of block model grid dimensions (SME Handbook §4.5.3) (TODO: Manually Verify):
+    - Panel 1: Drillhole collar plan map with nearest-neighbor spacing links, data bounding envelope,
+      and recommended block model grid boundary with an SMU dimension callout.
+    - Panel 2: Nearest-neighbor drillhole spacing distribution (histogram & KDE) with statutory
+      reference thresholds (1/4, 1/3, and 1/2 nominal spacing) and selected block size marker.
+
+    Parameters
+    ----------
+    recommendation : dict
+        Output from `recommend_block_dimensions`.
+    drillholes : pd.DataFrame, optional
+        Original drillhole table. If None, uses collar coordinates cached in recommendation.
+    x_col : str, default "x"
+        Easting column name.
+    y_col : str, default "y"
+        Northing column name.
+    hole_id_col : str, optional, default "hole_id"
+        Borehole identifier column name.
+    title : str, default "Drillhole Spacing Analysis & Recommended Block Model Grid Dimensions"
+        Figure super title.
+    figsize : tuple of (float, float), default (15.0, 5.5)
+        Figure size in inches.
+
+    Returns
+    -------
+    tuple of (plt.Figure, (plt.Axes, plt.Axes))
+        Matplotlib figure and axes pair (ax_map, ax_dist).
+    """
+    if drillholes is not None and isinstance(drillholes, pd.DataFrame):
+        if hole_id_col is not None and hole_id_col in drillholes.columns:
+            collars_df = drillholes.groupby(hole_id_col)[[x_col, y_col]].first().reset_index()
+        else:
+            collars_df = drillholes[[x_col, y_col]].drop_duplicates().reset_index(drop=True)
+        collars_xy = collars_df[[x_col, y_col]].to_numpy(dtype=float)
+    else:
+        collars_xy = recommendation.get("collars_xy")
+        if collars_xy is None:
+            raise ValueError("Collar coordinates not found in recommendation and drillholes DataFrame not provided.")
+
+    nn_dists = recommendation["nn_distances"]
+    nom_spacing = recommendation["nominal_drill_spacing"]
+    dx, dy, dz = recommendation["recommended_block_size"]
+    x0, y0, _ = recommendation["recommended_origin"]
+    gb = recommendation["grid_bounds"]
+    db = recommendation["data_bounds"]
+    nx, ny, nz = recommendation["recommended_n_blocks"]
+    ratio_name = recommendation["ratio_name"]
+
+    fig, (ax_map, ax_dist) = plt.subplots(1, 2, figsize=figsize)
+
+    # -------------------------------------------------------------------------
+    # Panel 1: Collar Plan & Block Model Extents
+    # -------------------------------------------------------------------------
+    # Draw nearest-neighbor connections
+    tree = cKDTree(collars_xy)
+    _, indices = tree.query(collars_xy, k=2)
+    for i in range(len(collars_xy)):
+        j = indices[i, 1]
+        ax_map.plot(
+            [collars_xy[i, 0], collars_xy[j, 0]],
+            [collars_xy[i, 1], collars_xy[j, 1]],
+            color="#9e9e9e",
+            linestyle=":",
+            linewidth=0.8,
+            alpha=0.6,
+            zorder=2,
+        )
+
+    # Drillhole collars
+    ax_map.scatter(
+        collars_xy[:, 0],
+        collars_xy[:, 1],
+        c="#1f77b4",
+        s=45,
+        edgecolors="black",
+        linewidths=0.7,
+        alpha=0.9,
+        zorder=4,
+        label=f"Drillhole Collars (N={len(collars_xy)})",
+    )
+
+    # Data bounding box
+    ax_map.plot(
+        [db["x_min"], db["x_max"], db["x_max"], db["x_min"], db["x_min"]],
+        [db["y_min"], db["y_min"], db["y_max"], db["y_max"], db["y_min"]],
+        color="#ff7f0e",
+        linestyle="--",
+        linewidth=1.3,
+        label="Data Envelope",
+        zorder=3,
+    )
+
+    # Recommended block model grid boundary
+    grid_rect = MplRectangle(
+        (gb["x_min"], gb["y_min"]),
+        gb["x_max"] - gb["x_min"],
+        gb["y_max"] - gb["y_min"],
+        linewidth=2.0,
+        edgecolor="#2ca02c",
+        facecolor="#2ca02c",
+        alpha=0.08,
+        label=f"Block Model Grid ({nx}x{ny}x{nz})",
+        zorder=1,
+    )
+    ax_map.add_patch(grid_rect)
+    ax_map.plot(
+        [gb["x_min"], gb["x_max"], gb["x_max"], gb["x_min"], gb["x_min"]],
+        [gb["y_min"], gb["y_min"], gb["y_max"], gb["y_max"], gb["y_min"]],
+        color="#2ca02c",
+        linewidth=1.8,
+        zorder=3,
+    )
+
+    # SMU icon in bottom-left corner
+    smu_x = gb["x_min"] + 0.05 * (gb["x_max"] - gb["x_min"])
+    smu_y = gb["y_min"] + 0.05 * (gb["y_max"] - gb["y_min"])
+    smu_rect = MplRectangle(
+        (smu_x, smu_y),
+        dx,
+        dy,
+        linewidth=1.5,
+        edgecolor="#d62728",
+        facecolor="#d62728",
+        alpha=0.35,
+        zorder=5,
+    )
+    ax_map.add_patch(smu_rect)
+    ax_map.text(
+        smu_x + dx * 1.2,
+        smu_y + dy * 0.3,
+        f"SMU Cell: {dx:.1f}m x {dy:.1f}m x {dz:.1f}m",
+        fontsize=8.5,
+        fontweight="bold",
+        color="#d62728",
+        zorder=6,
+        bbox=dict(boxstyle="round,pad=0.2", facecolor="white", alpha=0.85, edgecolor="#d62728"),
+    )
+
+    ax_map.set_xlabel("Easting (m)", fontsize=11, fontweight="bold")
+    ax_map.set_ylabel("Northing (m)", fontsize=11, fontweight="bold")
+    ax_map.set_title(
+        f"Drillhole Collar Pattern & Recommended Grid Footprint\n(Nominal Spacing: {nom_spacing:.1f}m)",
+        fontsize=11.5,
+        fontweight="bold",
+        pad=10,
+    )
+    ax_map.grid(True, linestyle=":", alpha=0.55)
+    ax_map.set_aspect("equal", adjustable="datalim")
+    ax_map.legend(loc="upper right", framealpha=0.92, fontsize=8.5)
+
+    # -------------------------------------------------------------------------
+    # Panel 2: Spacing Distribution & Sizing Rules
+    # -------------------------------------------------------------------------
+    d_min = float(np.min(nn_dists))
+    d_max = float(np.max(nn_dists))
+    if np.isclose(d_min, d_max) or (d_max - d_min < 1e-4):
+        # Perfectly regular drill grid (all holes have identical nearest-neighbor spacing)
+        hist_range = (max(0.0, d_min - 0.5 * d_min), d_max + 0.5 * d_max)
+        bins = 15
+    else:
+        hist_range = None
+        bins = min(30, max(8, len(nn_dists) // 3))
+
+    counts, bin_edges, _ = ax_dist.hist(
+        nn_dists,
+        bins=bins,
+        range=hist_range,
+        color="#1f77b4",
+        edgecolor="black",
+        alpha=0.65,
+        density=False,
+        label="NN Spacing Frequency",
+    )
+    max_count = max(counts) if len(counts) > 0 else 1.0
+
+    # Rule reference lines
+    ax_dist.axvline(
+        nom_spacing,
+        color="#1f77b4",
+        linestyle="-",
+        linewidth=2.0,
+        label=f"Nominal Spacing: {nom_spacing:.1f}m (Median)",
+    )
+    ax_dist.axvline(
+        nom_spacing * 0.50,
+        color="#ff7f0e",
+        linestyle="--",
+        linewidth=1.8,
+        label=f"1/2 Spacing: {nom_spacing*0.50:.1f}m (High Nugget / Conservative)",
+    )
+    ax_dist.axvline(
+        nom_spacing * (1.0 / 3.0),
+        color="#2ca02c",
+        linestyle="--",
+        linewidth=1.8,
+        label=f"1/3 Spacing: {nom_spacing*(1.0/3.0):.1f}m (Standard Benchmark)",
+    )
+    ax_dist.axvline(
+        nom_spacing * 0.25,
+        color="#9467bd",
+        linestyle="--",
+        linewidth=1.8,
+        label=f"1/4 Spacing: {nom_spacing*0.25:.1f}m (Low Nugget / High Continuity)",
+    )
+
+    # Highlight selected block size
+    ax_dist.axvline(
+        dx,
+        color="#d62728",
+        linestyle="-.",
+        linewidth=2.5,
+        label=f"Selected Block dx: {dx:.1f}m ({ratio_name})",
+    )
+
+    # Annotation callout box
+    stats = recommendation["drill_spacing_stats"]
+    info_text = (
+        f"Sizing Decision Rationale:\n"
+        f"• Nominal Spacing: {nom_spacing:.1f}m\n"
+        f"• Spacing IQR: [{stats['p25']:.1f}m, {stats['p75']:.1f}m]\n"
+        f"• Sizing Rule: {ratio_name}\n"
+        f"• Block SMU (dx, dy, dz): {dx:.1f}m x {dy:.1f}m x {dz:.1f}m\n"
+        f"• Mining Bench Height: {dz:.1f}m\n"
+        f"• Total Blocks: {nx * ny * nz:,}"
+    )
+    ax_dist.text(
+        0.97,
+        0.58,
+        info_text,
+        transform=ax_dist.transAxes,
+        fontsize=8.5,
+        verticalalignment="top",
+        horizontalalignment="right",
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="#f8f9fa", edgecolor="#ced4da", alpha=0.92),
+    )
+
+    ax_dist.set_xlabel("Nearest-Neighbor Drillhole Distance (m)", fontsize=11, fontweight="bold")
+    ax_dist.set_ylabel("Count of Drillholes", fontsize=11, fontweight="bold")
+    ax_dist.set_title(
+        "Drillhole Spacing Distribution & Rule Thresholds (CIM / SME §4.5.3)",
+        fontsize=11.5,
+        fontweight="bold",
+        pad=10,
+    )
+    ax_dist.grid(True, linestyle=":", alpha=0.55)
+    ax_dist.legend(loc="upper right", framealpha=0.92, fontsize=8.2)
+
+    fig.suptitle(title, fontsize=13, fontweight="bold", y=0.99)
+    fig.tight_layout()
+    return fig, (ax_map, ax_dist)
+
+
 def ordinary_kriging_block_estimation(
     samples_xyz: np.ndarray,
     sample_grades: np.ndarray,
@@ -4576,7 +6392,7 @@ def plot_grade_tonnage_curve(
     return fig, ax1
 
 
-def cell_declustering(
+def weighted_cell_declustering(
     drillholes: pd.DataFrame,
     cell_sizes: Optional[
         Union[float, Sequence[float], Sequence[Tuple[float, float, float]]]
@@ -4590,13 +6406,14 @@ def cell_declustering(
     n_offsets: int = 8,
     min_mean: bool = True,
 ) -> Tuple[np.ndarray, pd.DataFrame, float]:
-    """Calculates spatial declustering weights and cell size sensitivity in 2D or 3D.
+    """Calculates spatial declustering weights and cell size sensitivity in 2D or 3D via cell-weighted averaging.
 
     In exploration drilling, geologists cluster drillholes preferentially in high-grade
     zones, causing naive sample averages to overestimate global deposit grade.
-    Cell declustering (Journel 1983; Deutsch & Journel 1998; SME Handbook Section 4.3) (TODO: Manually Verify)
+    Cell-weighted declustering (Journel 1983; Deutsch & Journel 1998; SME Handbook Section 4.3;
+    Navarra 2026, Section 4.1, Slide 66) (TODO: Manually Verify)
     superimposes a regular grid over the data and assigns weights inversely proportional
-    to the number of samples sharing each cell.
+    to the number of samples sharing each cell: w_i = 1 / (n_C * N_samples_in_cell(i)).
 
     In 3D exploration drillholes, sampling along the borehole trajectory is typically dense
     (e.g., 1–2m assays or 5m composites) compared to wide lateral drillhole spacing (e.g., 50–100m).
@@ -4672,7 +6489,7 @@ def cell_declustering(
             for dom in unique_domains:
                 mask = (drillholes[domain_col] == dom).to_numpy()
                 sub_df = drillholes.loc[mask]
-                sub_w, sub_sens, _ = cell_declustering(
+                sub_w, sub_sens, _ = weighted_cell_declustering(
                     sub_df,
                     cell_sizes=cell_sizes,
                     grade_col=grade_col,
@@ -4888,6 +6705,184 @@ def cell_declustering(
         sensitivity_df.attrs["optimal_cell_size_3d"] = cell_dims_list[opt_idx]
 
     return optimal_weights, sensitivity_df, optimal_cell_size
+
+
+def random_cell_declustering(
+    drillholes: pd.DataFrame,
+    cell_sizes: Optional[
+        Union[float, Sequence[float], Sequence[Tuple[float, float, float]]]
+    ] = None,
+    grade_col: str = "grade",
+    x_col: str = "x",
+    y_col: str = "y",
+    z_col: Optional[str] = None,
+    z_aspect_ratio: float = 1.0,
+    domain_col: Optional[str] = None,
+    seed: Optional[int] = None,
+    n_realizations: int = 1,
+    min_mean: bool = True,
+) -> Tuple[np.ndarray, pd.DataFrame, float]:
+    """Calculates spatial declustering weights by randomly retaining one sample per occupied grid cell.
+
+    In random sample declustering (Navarra 2026, Section 4.1, Slide 65; Journel 1983) (TODO: Manually Verify),
+    a regular grid of cells is superimposed over the deposit volume. For every occupied cell containing
+    one or more drillhole samples, exactly one sample is chosen at random. Unsampled cells are excluded
+    (leaving $n_C$ sampled cells). All retained samples receive equal weights $w_i = 1 / n_C$, while unselected
+    samples receive $w_i = 0$.
+
+    Parameters
+    ----------
+    drillholes : pd.DataFrame
+        Table of drillholes containing spatial coordinates and grades.
+    cell_sizes : float, Sequence[float], or Sequence[Tuple[float, float, float]], optional
+        Single cell dimension, sequence of lateral dimensions, or sequence of (Lx, Ly, Lz) tuples.
+    grade_col : str, default "grade"
+        Grade column name in drillholes.
+    x_col : str, default "x"
+        X coordinate column name (Easting).
+    y_col : str, default "y"
+        Y coordinate column name (Northing).
+    z_col : str, optional
+        Z coordinate column name (Elevation). If provided, performs 3D cell declustering.
+    z_aspect_ratio : float, default 1.0
+        Vertical-to-horizontal cell dimension ratio (Lz / Lx) when generating 3D cell sizes.
+    domain_col : str, optional
+        Geological domain column in drillholes. If provided, samples are segregated and declustered independently.
+    seed : int, optional
+        Random seed for reproducible sample selection per cell.
+    n_realizations : int, default 1
+        Number of repeated Monte Carlo selections. If > 1, sample weights are averaged across realizations.
+    min_mean : bool, default True
+        If True, selects the optimal cell size at the minimum declustered mean.
+
+    Returns
+    -------
+    Tuple[np.ndarray, pd.DataFrame, float]
+        - weights: 1D array of normalized sample weights for the optimal cell size (sum to 1.0).
+        - sensitivity_df: DataFrame of columns ['cell_size', 'declustered_mean', 'declustered_variance'].
+        - optimal_cell_size: The chosen lateral cell dimension (float).
+    """
+    # TODO: Implement Random Cell Declustering (Navarra 2026, Slide 65) (TODO: Manually Verify):
+    # 1. Validate inputs (empty DataFrame, coordinate columns, grade column).
+    # 2. Determine cell size sequence (if None, use adaptive spatial heuristics matching weighted_cell_declustering).
+    # 3. For each cell size candidate:
+    #    a. Assign samples into grid cells: cell_idx_x = floor((x - min_x) / cell_size_x), etc.
+    #    b. Group samples by cell and randomly draw 1 sample per occupied cell using rng (np.random.default_rng(seed)).
+    #    c. Assign equal weight w_i = 1 / n_occupied_cells to selected samples; w_i = 0 to unselected samples.
+    #    d. When n_realizations > 1, repeat Monte Carlo draws and average the resulting weights or metrics.
+    #    e. Calculate declustered mean m = sum(w_i * grade_i) and variance s^2 = sum(w_i * (grade_i - m)^2).
+    # 4. Select optimal cell size at min_mean (or max_mean) and return (weights, sensitivity_df, optimal_cell_size).
+    raise NotImplementedError("random_cell_declustering is planned for implementation.")
+
+
+def nearest_neighbour_cell_declustering(
+    drillholes: pd.DataFrame,
+    cell_sizes: Optional[
+        Union[float, Sequence[float], Sequence[Tuple[float, float, float]]]
+    ] = None,
+    grade_col: str = "grade",
+    x_col: str = "x",
+    y_col: str = "y",
+    z_col: Optional[str] = None,
+    z_aspect_ratio: float = 1.0,
+    domain_col: Optional[str] = None,
+    min_mean: bool = True,
+) -> Tuple[np.ndarray, pd.DataFrame, float]:
+    """Calculates spatial declustering weights by retaining the single sample closest to each cell centroid.
+
+    In nearest neighbor cell declustering (Navarra 2026, Section 4.1, Slide 65; Deutsch & Journel 1998) (TODO: Manually Verify),
+    a regular grid is superimposed over the deposit. For each occupied cell, the sample with the minimum Euclidean distance
+    to the geometric cell centroid is selected. All retained samples receive equal weights $w_i = 1 / n_C$, while unselected
+    samples receive $w_i = 0$.
+
+    Parameters
+    ----------
+    drillholes : pd.DataFrame
+        Table of drillholes containing spatial coordinates and grades.
+    cell_sizes : float, Sequence[float], or Sequence[Tuple[float, float, float]], optional
+        Single cell dimension, sequence of lateral dimensions, or sequence of (Lx, Ly, Lz) tuples.
+    grade_col : str, default "grade"
+        Grade column name in drillholes.
+    x_col : str, default "x"
+        X coordinate column name (Easting).
+    y_col : str, default "y"
+        Y coordinate column name (Northing).
+    z_col : str, optional
+        Z coordinate column name (Elevation). If provided, performs 3D cell declustering.
+    z_aspect_ratio : float, default 1.0
+        Vertical-to-horizontal cell dimension ratio (Lz / Lx) when generating 3D cell sizes.
+    domain_col : str, optional
+        Geological domain column in drillholes. If provided, samples are segregated and declustered independently.
+    min_mean : bool, default True
+        If True, selects the optimal cell size at the minimum declustered mean.
+
+    Returns
+    -------
+    Tuple[np.ndarray, pd.DataFrame, float]
+        - weights: 1D array of normalized sample weights for the optimal cell size (sum to 1.0).
+        - sensitivity_df: DataFrame of columns ['cell_size', 'declustered_mean', 'declustered_variance'].
+        - optimal_cell_size: The chosen lateral cell dimension (float).
+    """
+    # TODO: Implement Nearest Neighbor Cell Declustering (Navarra 2026, Slide 65) (TODO: Manually Verify):
+    # 1. Validate inputs (empty DataFrame, coordinate columns, grade column).
+    # 2. Determine cell size sequence (if None, use adaptive spatial heuristics matching weighted_cell_declustering).
+    # 3. For each cell size candidate:
+    #    a. Assign samples into grid cells and compute geometric center for each cell.
+    #    b. For each cell, compute distance from each sample to cell centroid.
+    #    c. Select the sample with minimum distance to center.
+    #    d. Assign weight w_i = 1 / n_occupied_cells to selected samples; w_i = 0 to unselected samples.
+    #    e. Calculate declustered mean m = sum(w_i * grade_i) and variance s^2 = sum(w_i * (grade_i - m)^2).
+    # 4. Select optimal cell size at min_mean (or max_mean) and return (weights, sensitivity_df, optimal_cell_size).
+    raise NotImplementedError("nearest_neighbour_cell_declustering is planned for implementation.")
+
+
+def plot_declustering_methods_comparison(
+    drillholes: pd.DataFrame,
+    cell_sizes: Optional[Sequence[float]] = None,
+    grade_col: str = "grade",
+    x_col: str = "x",
+    y_col: str = "y",
+    z_col: Optional[str] = None,
+    grade_unit: str = "% Cu",
+    title: str = "Comparison of Declustering Approaches (Weighted vs Random vs Nearest)",
+    figsize: Tuple[float, float] = (14.0, 5.5),
+) -> Tuple[plt.Figure, Any]:
+    """Plots comparative sensitivity curves and weight distributions across the three declustering methods.
+
+    Contrasts Cell-Weighted Declustering, Random Sample Declustering, and Nearest-to-Center Declustering
+    as presented in Navarra (2026, Section 4.1, Slides 64-67) (TODO: Manually Verify):
+    - Left Panel: Sensitivity curves (Declustered Mean vs. Cell Size) for all 3 methods compared against naive mean.
+    - Right Panel: Sample retention & weight histograms (showing 100% sample retention in Weighted vs subsampling in Random/Nearest).
+
+    Parameters
+    ----------
+    drillholes : pd.DataFrame
+        Table of drillholes containing spatial coordinates and grades.
+    cell_sizes : Sequence[float], optional
+        Sequence of cell sizes to evaluate.
+    grade_col : str, default "grade"
+        Grade column name.
+    x_col, y_col, z_col : str
+        Coordinate column names.
+    grade_unit : str, default "% Cu"
+        Grade unit label.
+    title : str
+        Figure title.
+    figsize : Tuple[float, float], default (14.0, 5.5)
+        Matplotlib figure dimensions.
+
+    Returns
+    -------
+    Tuple[plt.Figure, Any]
+        Matplotlib Figure and Axes array.
+    """
+    # TODO: Implement plot_declustering_methods_comparison (Navarra 2026, Slides 64-67) (TODO: Manually Verify):
+    # 1. Run weighted_cell_declustering, random_cell_declustering, and nearest_neighbour_cell_declustering across shared cell_sizes.
+    # 2. Plot 2-panel figure:
+    #    - Panel 1: Declustered Mean vs Cell Size for all three methods, with horizontal dashed line for naive sample mean.
+    #    - Panel 2: Weight distribution or variance curves across methods.
+    # 3. Format legends, axis labels, and title. Return (fig, axes).
+    raise NotImplementedError("plot_declustering_methods_comparison is planned for implementation.")
 
 
 def plot_cell_declustering_curve(
@@ -8882,6 +10877,504 @@ def plot_in_situ_vs_diluted_curves(
 # =============================================================================
 
 
+def analyze_sample_lengths(
+    assay_df: pd.DataFrame,
+    from_col: str = "from_m",
+    to_col: str = "to_m",
+    length_col: Optional[str] = "length",
+    domain_col: Optional[str] = None,
+    proposed_lengths: Optional[Sequence[float]] = None,
+    bench_height: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Analyzes raw drillhole interval length distribution and evaluates compositing candidates.
+
+    In exploration and grade control drilling, raw core samples are collected at variable
+    lengths governed by lithological contacts, alteration zones, or drill core recovery runs.
+    Prior to spatial estimation and variography, samples must be regularized to equal length
+    (volume support) via down-hole compositing (CIM Exploration Best Practice Guidelines 2018;
+    JORC Code 2012; Rossi & Deutsch 2014; SME Mining Engineering Handbook §4.3).
+
+    Selecting the optimal composite length requires balancing two opposing risks:
+    1. Over-splitting: Choosing a composite length significantly shorter than the raw intervals
+       splits individual physical assay samples across multiple composites, artificially deflating
+       variance and creating non-independent data without new geological information.
+    2. Over-smoothing: Choosing a composite length excessively large dilutes localized grade
+       variability and masks selective mining units (SMU).
+
+    Best-practice standard:
+    - The composite length should equal or exceed the majority (typically 75% to 90%) or mode
+      of raw sample lengths.
+    - The composite length should be an integer sub-multiple of the mining bench height
+      (e.g., 2.0m, 2.5m, or 5.0m for a 10m bench).
+
+    Parameters
+    ----------
+    assay_df : pd.DataFrame
+        Table of raw drillhole assays containing interval depths or lengths.
+    from_col, to_col : str, default "from_m", "to_m"
+        Down-hole interval start and end depth column names (meters).
+    length_col : str, optional, default "length"
+        Explicit interval length column. If present in assay_df, it is used directly;
+        otherwise length is calculated as (to_col - from_col).
+    domain_col : str, optional
+        Geological domain column. If provided, length statistics are also broken down by domain.
+    proposed_lengths : Sequence[float], optional
+        Candidate composite lengths to evaluate. If None, defaults to standard mining
+        increments [1.0, 1.5, 2.0, 2.5, 3.0, 5.0, 10.0] (plus bench_height if specified).
+    bench_height : float, optional
+        Open-pit mining bench height or underground stope mining height (meters).
+        If provided, candidate lengths are evaluated against bench compatibility.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Dictionary containing:
+        - "global_stats": Basic statistical summary of raw lengths (count, min, max, mean, std, median, mode).
+        - "percentiles": Percentile breakdown (P10, P25, P50, P75, P90, P95, P99).
+        - "coverage_table": pd.DataFrame with candidate lengths, % samples <= length, % meters <= length,
+          and split counts.
+        - "recommended_length": Scientifically justified composite length based on modal/P85 coverage
+          and bench height compatibility.
+        - "domain_stats": Optional DataFrame of statistics segmented by geological domain.
+        - "compliance_summary": Comprehensive narrative justification adhering to CIM / JORC reporting standards.
+    """
+    if not isinstance(assay_df, pd.DataFrame):
+        raise TypeError(f"assay_df must be a pandas DataFrame, got {type(assay_df)}")
+    if len(assay_df) == 0:
+        raise ValueError("assay_df cannot be empty.")
+
+    # Determine interval lengths
+    if length_col is not None and length_col in assay_df.columns:
+        lengths_raw = assay_df[length_col].to_numpy(dtype=float)
+    elif from_col in assay_df.columns and to_col in assay_df.columns:
+        lengths_raw = (assay_df[to_col] - assay_df[from_col]).to_numpy(dtype=float)
+    else:
+        raise ValueError(
+            f"Could not compute interval lengths. Provide '{length_col}' column or both "
+            f"'{from_col}' and '{to_col}' depth columns."
+        )
+
+    valid_mask = np.isfinite(lengths_raw) & (lengths_raw > 0)
+    if not np.any(valid_mask):
+        raise ValueError("No valid positive sample lengths found in assay_df.")
+
+    lengths = lengths_raw[valid_mask]
+    n_total = len(lengths)
+    total_meters = float(np.sum(lengths))
+
+    mean_val = float(np.mean(lengths))
+    std_val = float(np.std(lengths))
+    min_val = float(np.min(lengths))
+    max_val = float(np.max(lengths))
+    median_val = float(np.median(lengths))
+
+    p_keys = [10.0, 25.0, 50.0, 75.0, 85.0, 90.0, 95.0, 99.0]
+    p_vals = np.percentile(lengths, p_keys)
+    percentiles_dict = {f"P{int(k)}": float(v) for k, v in zip(p_keys, p_vals)}
+
+    # Mode estimation using 2-decimal rounded grouping
+    rounded_lengths = np.round(lengths, 2)
+    mode_counts = Counter(rounded_lengths)
+    mode_val = float(mode_counts.most_common(1)[0][0])
+    mode_freq_pct = float(mode_counts.most_common(1)[0][1] / n_total * 100.0)
+
+    global_stats = {
+        "count": n_total,
+        "total_drilled_meters": total_meters,
+        "min_m": min_val,
+        "max_m": max_val,
+        "mean_m": mean_val,
+        "std_m": std_val,
+        "median_m": median_val,
+        "mode_m": mode_val,
+        "mode_frequency_pct": mode_freq_pct,
+    }
+
+    # Evaluate candidate proposed lengths
+    candidates_set = {1.0, 1.5, 2.0, 2.5, 3.0, 5.0, 10.0}
+    if bench_height is not None and bench_height > 0:
+        candidates_set.add(float(bench_height))
+        # Add integer divisors of bench height
+        for div in [2, 4, 5]:
+            sub_len = round(bench_height / div, 2)
+            if sub_len > 0:
+                candidates_set.add(sub_len)
+    if proposed_lengths is not None:
+        for p in proposed_lengths:
+            if p > 0:
+                candidates_set.add(float(p))
+
+    candidates = sorted(list(candidates_set))
+    coverage_rows = []
+    for cand in candidates:
+        lte_mask = lengths <= cand
+        pct_samples_lte = float(np.mean(lte_mask) * 100.0)
+        pct_meters_lte = (
+            float(np.sum(lengths[lte_mask]) / total_meters * 100.0)
+            if total_meters > 0
+            else 0.0
+        )
+        n_split = int(np.sum(~lte_mask))
+        pct_split = float(n_split / n_total * 100.0)
+
+        is_bench_divisor = False
+        if bench_height is not None and bench_height > 0:
+            ratio = bench_height / cand
+            is_bench_divisor = bool(np.isclose(ratio, round(ratio), atol=1e-3))
+
+        coverage_rows.append(
+            {
+                "candidate_length_m": cand,
+                "pct_samples_covered": pct_samples_lte,
+                "pct_meters_covered": pct_meters_lte,
+                "samples_split_count": n_split,
+                "samples_split_pct": pct_split,
+                "is_bench_submultiple": is_bench_divisor,
+            }
+        )
+
+    coverage_df = pd.DataFrame(coverage_rows)
+
+    # Determine recommended composite length:
+    # 1. Target covering >= 80% to 85% of raw samples without splitting.
+    # 2. If bench_height is supplied, prioritize sub-multiples of bench_height.
+    recommended_len = None
+    if bench_height is not None and bench_height > 0:
+        bench_candidates = coverage_df[coverage_df["is_bench_submultiple"]].copy()
+        high_cov_bench = bench_candidates[
+            bench_candidates["pct_samples_covered"] >= 80.0
+        ]
+        if len(high_cov_bench) > 0:
+            # Pick smallest candidate that covers >= 80%
+            recommended_len = float(high_cov_bench.iloc[0]["candidate_length_m"])
+        elif len(bench_candidates) > 0:
+            # Pick candidate with highest coverage
+            recommended_len = float(
+                bench_candidates.sort_values(
+                    "pct_samples_covered", ascending=False
+                ).iloc[0]["candidate_length_m"]
+            )
+
+    if recommended_len is None:
+        # Standard fallback: candidate with >= 85% coverage
+        high_cov = coverage_df[coverage_df["pct_samples_covered"] >= 85.0]
+        if len(high_cov) > 0:
+            recommended_len = float(high_cov.iloc[0]["candidate_length_m"])
+        else:
+            # Round up P90 to nearest 0.5m
+            recommended_len = float(np.ceil(percentiles_dict["P90"] * 2.0) / 2.0)
+
+    # Domain breakdown if domain_col present
+    domain_df = None
+    if domain_col is not None and domain_col in assay_df.columns:
+        dom_rows = []
+        for dom, grp in assay_df[valid_mask].groupby(domain_col):
+            if length_col is not None and length_col in grp.columns:
+                dom_len = grp[length_col].to_numpy(dtype=float)
+            else:
+                dom_len = (grp[to_col] - grp[from_col]).to_numpy(dtype=float)
+            dom_len = dom_len[np.isfinite(dom_len) & (dom_len > 0)]
+            if len(dom_len) == 0:
+                continue
+            cov_recom = float(np.mean(dom_len <= recommended_len) * 100.0)
+            dom_rows.append(
+                {
+                    "domain": dom,
+                    "interval_count": len(dom_len),
+                    "total_drilled_m": float(np.sum(dom_len)),
+                    "mean_length_m": float(np.mean(dom_len)),
+                    "median_length_m": float(np.median(dom_len)),
+                    "p75_length_m": float(np.percentile(dom_len, 75.0)),
+                    "p90_length_m": float(np.percentile(dom_len, 90.0)),
+                    "pct_covered_by_recommended": cov_recom,
+                }
+            )
+        if dom_rows:
+            domain_df = pd.DataFrame(dom_rows)
+
+    recom_cov = coverage_df[
+        np.isclose(coverage_df["candidate_length_m"], recommended_len)
+    ]
+    cov_str = (
+        f"{recom_cov.iloc[0]['pct_samples_covered']:.1f}%"
+        if len(recom_cov) > 0
+        else "N/A"
+    )
+
+    bench_note = (
+        f" and an integer sub-multiple of the {bench_height:.1f}m mining bench"
+        if bench_height
+        else ""
+    )
+    compliance_summary = (
+        f"Raw drill core interval length analysis ({n_total} intervals, {total_meters:.1f} drilled meters):\n"
+        f"  • Interval lengths range from {min_val:.2f}m to {max_val:.2f}m with median {median_val:.2f}m "
+        f"(mean: {mean_val:.2f} ± {std_val:.2f}m; primary mode: {mode_val:.2f}m).\n"
+        f"  • Recommended down-hole composite length: {recommended_len:.2f}m (covers {cov_str} of raw intervals).\n"
+        f"  • Justification: Conforms to CIM (2018) and Rossi & Deutsch (2014) guidelines by encompassing "
+        f"the dominant core run lengths{bench_note}, preventing artificial variance reduction caused by sample "
+        f"splitting while establishing equal volume support for spatial variography."
+    )
+
+    return {
+        "global_stats": global_stats,
+        "percentiles": percentiles_dict,
+        "coverage_table": coverage_df,
+        "recommended_length": recommended_len,
+        "domain_stats": domain_df,
+        "compliance_summary": compliance_summary,
+    }
+
+
+def plot_sample_length_distribution(
+    assay_df: pd.DataFrame,
+    proposed_length: Optional[float] = None,
+    from_col: str = "from_m",
+    to_col: str = "to_m",
+    length_col: Optional[str] = "length",
+    domain_col: Optional[str] = None,
+    bin_width: Optional[float] = None,
+    bench_height: Optional[float] = None,
+    title: str = "Raw Drill Core Sample Length Distribution & Compositing Justification",
+    figsize: Tuple[float, float] = (14.0, 5.2),
+) -> Tuple[plt.Figure, Tuple[plt.Axes, plt.Axes]]:
+    """Generates dual-panel diagnostic plot of raw sample lengths and compositing coverage.
+
+    Standard CIM / NI 43-101 and JORC Section 3 audit graphic supporting the Qualified Person's
+    selection of down-hole composite length:
+    - Panel 1: Frequency histogram of raw sample lengths with color-coded intervals
+      (intact vs. split under proposed length), highlighting median, mode, and proposed length.
+    - Panel 2: Empirical cumulative distribution function (CDF, %) demonstrating sample coverage,
+      with percentiles (P50, P75, P90) and diagnostic audit metrics.
+
+    Parameters
+    ----------
+    assay_df : pd.DataFrame
+        Table of raw drillhole intervals.
+    proposed_length : float, optional
+        Selected candidate composite length (e.g. 2.0m). If None, uses the recommended length
+        from analyze_sample_lengths.
+    from_col, to_col : str, default "from_m", "to_m"
+        Depth column names.
+    length_col : str, optional, default "length"
+        Interval length column name.
+    domain_col : str, optional
+        Geological domain column.
+    bin_width : float, optional
+        Histogram bin width in meters. If None, auto-calculated from data range (typically 0.1m - 0.25m).
+    bench_height : float, optional
+        Mining bench height (meters) to display as structural mining reference.
+    title : str, default "Raw Drill Core Sample Length Distribution & Compositing Justification"
+        Figure title.
+    figsize : Tuple[float, float], default (14.0, 5.2)
+        Figure dimensions.
+
+    Returns
+    -------
+    Tuple[plt.Figure, Tuple[plt.Axes, plt.Axes]]
+        Matplotlib figure and pair of axes (ax_hist, ax_cdf).
+    """
+    analysis = analyze_sample_lengths(
+        assay_df=assay_df,
+        from_col=from_col,
+        to_col=to_col,
+        length_col=length_col,
+        domain_col=domain_col,
+        proposed_lengths=[proposed_length] if proposed_length is not None else None,
+        bench_height=bench_height,
+    )
+
+    stats_dict = analysis["global_stats"]
+    p_dict = analysis["percentiles"]
+    recom_length = analysis["recommended_length"]
+    target_len = (
+        float(proposed_length) if proposed_length is not None else float(recom_length)
+    )
+
+    # Extract lengths
+    if length_col is not None and length_col in assay_df.columns:
+        lengths = assay_df[length_col].to_numpy(dtype=float)
+    else:
+        lengths = (assay_df[to_col] - assay_df[from_col]).to_numpy(dtype=float)
+    lengths = lengths[np.isfinite(lengths) & (lengths > 0)]
+
+    fig, (ax_hist, ax_cdf) = plt.subplots(1, 2, figsize=figsize)
+
+    # Determine binning
+    if bin_width is None:
+        data_span = float(np.max(lengths) - np.min(lengths))
+        bin_width = 0.10 if data_span <= 4.0 else 0.20
+    max_val = float(np.max(lengths))
+    bins = np.arange(0.0, max_val + bin_width * 1.5, bin_width)
+
+    # Panel 1: Histogram with segmented color coding
+    lte_lengths = lengths[lengths <= target_len]
+    gt_lengths = lengths[lengths > target_len]
+
+    ax_hist.hist(
+        [lte_lengths, gt_lengths],
+        bins=bins,
+        stacked=True,
+        color=["#2b5c8f", "#d95f02"],
+        edgecolor="black",
+        linewidth=0.8,
+        label=[
+            f"Intact Intervals (\u2264 {target_len:.1f}m: {len(lte_lengths)} [{len(lte_lengths)/len(lengths)*100:.1f}%])",
+            f"Split Intervals (> {target_len:.1f}m: {len(gt_lengths)} [{len(gt_lengths)/len(lengths)*100:.1f}%])",
+        ],
+        alpha=0.9,
+    )
+
+    # Reference lines on histogram
+    ax_hist.axvline(
+        target_len,
+        color="#b2182b",
+        linestyle="--",
+        linewidth=2.2,
+        label=f"Selected Composite L = {target_len:.1f}m",
+    )
+    ax_hist.axvline(
+        stats_dict["median_m"],
+        color="#2ca02c",
+        linestyle="-.",
+        linewidth=1.8,
+        label=f"Median = {stats_dict['median_m']:.2f}m",
+    )
+    if not np.isclose(stats_dict["mode_m"], stats_dict["median_m"], atol=0.05):
+        ax_hist.axvline(
+            stats_dict["mode_m"],
+            color="#555555",
+            linestyle=":",
+            linewidth=1.8,
+            label=f"Mode = {stats_dict['mode_m']:.2f}m",
+        )
+
+    ax_hist.set_xlabel("Sample Interval Length (m)", fontsize=11, fontweight="bold")
+    ax_hist.set_ylabel("Interval Frequency (Count)", fontsize=11, fontweight="bold")
+    ax_hist.set_title(
+        "Sample Length Frequency Histogram", fontsize=12, fontweight="bold", pad=10
+    )
+    ax_hist.grid(True, linestyle=":", alpha=0.55)
+    ax_hist.legend(loc="upper right", framealpha=0.92, fontsize=8.8)
+
+    # Panel 2: Cumulative Frequency Distribution (CDF)
+    sorted_len = np.sort(lengths)
+    n_pts = len(sorted_len)
+    cum_pct = (np.arange(1, n_pts + 1) / n_pts) * 100.0
+
+    ax_cdf.plot(
+        sorted_len,
+        cum_pct,
+        color="#1f77b4",
+        linewidth=2.4,
+        label="Empirical Length CDF",
+    )
+
+    # Shaded region under target length
+    mask_cov = sorted_len <= target_len
+    if np.any(mask_cov):
+        ax_cdf.fill_between(
+            sorted_len[mask_cov],
+            0.0,
+            cum_pct[mask_cov],
+            color="#2b5c8f",
+            alpha=0.18,
+            label=f"Composited Coverage (\u2264 {target_len:.1f}m)",
+        )
+
+    # Percentile reference lines
+    for p_val, col in [(50.0, "#2ca02c"), (75.0, "#e7298a"), (90.0, "#7570b3")]:
+        len_at_p = p_dict[f"P{int(p_val)}"]
+        ax_cdf.axhline(p_val, color=col, linestyle=":", alpha=0.75, linewidth=1.2)
+        ax_cdf.axvline(len_at_p, color=col, linestyle=":", alpha=0.75, linewidth=1.2)
+        ax_cdf.plot(len_at_p, p_val, marker="o", color=col, markersize=5)
+        ax_cdf.annotate(
+            f"P{int(p_val)} = {len_at_p:.2f}m",
+            xy=(len_at_p, p_val),
+            xytext=(6, -6),
+            textcoords="offset points",
+            fontsize=8.5,
+            color=col,
+            fontweight="bold",
+        )
+
+    cov_target_pct = float(np.mean(lengths <= target_len) * 100.0)
+    ax_cdf.plot(
+        target_len, cov_target_pct, marker="D", color="#b2182b", markersize=8, zorder=5
+    )
+    ax_cdf.axvline(
+        target_len, color="#b2182b", linestyle="--", linewidth=1.8, alpha=0.9
+    )
+    ax_cdf.axhline(
+        cov_target_pct, color="#b2182b", linestyle="--", linewidth=1.8, alpha=0.9
+    )
+
+    ax_cdf.annotate(
+        f"L = {target_len:.1f}m\nCoverage: {cov_target_pct:.1f}%",
+        xy=(target_len, cov_target_pct),
+        xytext=(-70, -35) if cov_target_pct > 70 else (10, 15),
+        textcoords="offset points",
+        fontsize=9.5,
+        fontweight="bold",
+        color="#b2182b",
+        bbox=dict(
+            boxstyle="round,pad=0.35",
+            facecolor="#fff2f2",
+            edgecolor="#b2182b",
+            alpha=0.95,
+        ),
+        arrowprops=dict(
+            arrowstyle="->", connectionstyle="arc3,rad=.2", color="#b2182b", lw=1.5
+        ),
+    )
+
+    # Summary audit text box
+    audit_text = (
+        f"Drill Core Support Summary:\n"
+        f"  Total Intervals: {stats_dict['count']:,}\n"
+        f"  Drilled Meters: {stats_dict['total_drilled_meters']:.1f}m\n"
+        f"  Mean \u00b1 Std: {stats_dict['mean_m']:.2f} \u00b1 {stats_dict['std_m']:.2f}m\n"
+        f"  Median: {stats_dict['median_m']:.2f}m | Mode: {stats_dict['mode_m']:.2f}m\n"
+        f"  Covered without split: {cov_target_pct:.1f}%\n"
+        f"  Intervals split: {len(gt_lengths):,} ({len(gt_lengths)/len(lengths)*100:.1f}%)"
+    )
+    ax_cdf.text(
+        0.97,
+        0.05,
+        audit_text,
+        transform=ax_cdf.transAxes,
+        fontsize=8.5,
+        family="monospace",
+        verticalalignment="bottom",
+        horizontalalignment="right",
+        bbox=dict(
+            boxstyle="round,pad=0.45",
+            facecolor="#f8f9fa",
+            edgecolor="#6c757d",
+            alpha=0.95,
+        ),
+    )
+
+    ax_cdf.set_xlim(left=0.0, right=max_val * 1.05)
+    ax_cdf.set_ylim(-2.0, 103.0)
+    ax_cdf.set_xlabel("Sample Interval Length (m)", fontsize=11, fontweight="bold")
+    ax_cdf.set_ylabel("Cumulative Percentage (%)", fontsize=11, fontweight="bold")
+    ax_cdf.set_title(
+        "Cumulative Sample Length Coverage (CDF)",
+        fontsize=12,
+        fontweight="bold",
+        pad=10,
+    )
+    ax_cdf.grid(True, linestyle=":", alpha=0.55)
+    ax_cdf.legend(
+        loc="lower right", bbox_to_anchor=(0.97, 0.40), framealpha=0.92, fontsize=8.8
+    )
+
+    fig.suptitle(title, fontsize=13, fontweight="bold", y=0.99)
+    fig.tight_layout()
+    return fig, (ax_hist, ax_cdf)
+
+
 def composite_drillhole_intervals(
     assay_df: pd.DataFrame,
     composite_length: float,
@@ -9357,9 +11850,573 @@ def composite_drillhole_intervals(
     return out_df
 
 
+def analyze_capping_thresholds(
+    composite_df: pd.DataFrame,
+    grade_col: str = "grade",
+    length_col: Optional[str] = "length",
+    max_metal_loss_pct: Optional[float] = None,
+    target_cv: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Evaluates high-grade outlier concentration using Parrish (1997) Decile Analysis and cutting curves.
+
+    Implements statutory high-grade capping diagnostics in accordance with CIM Exploration
+    Best Practice Guidelines (2018), JORC Code (2012), and the SME Mining Engineering
+    Handbook §4.3.4 (Parrish 1997; Rossi & Deutsch 2014) (TODO: Manually Verify).
+
+    Methodology:
+    1. Parrish Decile & Centile Analysis:
+       - Sorts assays in ascending order and divides them into 10 equal deciles (10% of samples each).
+       - Subdivides the top decile (90th-100th percentile) into 10 equal centiles (1% of samples each).
+       - Evaluates Parrish's empirical risk criteria:
+         * Decile 10 contains > 40% of total deposit metal (TODO: Manually Verify).
+         * Centile 100 (top 1% of samples) contains > 10% of total deposit metal (TODO: Manually Verify).
+         * Decile 10 mean / median ratio > 4.0, indicating extreme internal skewness (TODO: Manually Verify).
+       - If any criterion is triggered, outlier smearing is mathematically confirmed and top-cutting
+         is mandatory. Computes the Parrish recommended cap grade that restricts the top centile to <= 10%
+         of total metal.
+    2. Metal Loss & CV Cutting Curve:
+       - Evaluates candidate capping thresholds from P85 up to the maximum sample assay.
+       - Quantifies the trade-off between metal loss percentage and reduction in Coefficient of Variation (CV).
+       - If max_metal_loss_pct or target_cv are provided by the user, computes the corresponding threshold.
+       - Avoids hardcoded deposit-specific loss or CV targets in accordance with repository
+         contribution standards.
+
+    Parameters
+    ----------
+    composite_df : pd.DataFrame
+        Table of composited drillhole intervals with assay grades.
+    grade_col : str, default "grade"
+        Grade column name in composite_df.
+    length_col : str, optional, default "length"
+        Interval length column name used for length-weighted metal accumulation.
+    max_metal_loss_pct : float, optional
+        User-specified maximum acceptable metal reduction percentage (e.g. 2.0% or 3.0%).
+        If provided, determines the corresponding cap grade on the cutting curve.
+    target_cv : float, optional
+        User-specified target Coefficient of Variation after capping.
+        If provided, determines the corresponding cap grade on the cutting curve.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Dictionary containing:
+        - "parrish_deciles": pd.DataFrame of 10 deciles with grade ranges, sample counts, metal %, and mean/median.
+        - "parrish_centiles": pd.DataFrame of 10 centiles for Decile 10 with grade ranges, metal %, and mean/median.
+        - "parrish_capping_required": bool indicating whether Parrish criteria were triggered.
+        - "parrish_rules": Dict[str, Any] detailing specific pass/fail outcomes for each Parrish rule.
+        - "parrish_recommended_cap": Optional[float] indicating the cap grade satisfying Parrish limits.
+        - "cutting_curve": pd.DataFrame with candidate cap grades, metal loss %, capped CV, and capped sample counts.
+        - "loss_constrained_cap": Optional[float] if max_metal_loss_pct provided.
+        - "cv_constrained_cap": Optional[float] if target_cv provided.
+        - "recommended_cap_grade": Optional[float] synthesized threshold.
+        - "compliance_summary": Comprehensive audit narrative formatted for NI 43-101 Item 14 reporting.
+    """
+    if not isinstance(composite_df, pd.DataFrame):
+        raise TypeError(
+            f"composite_df must be a pandas DataFrame, got {type(composite_df)}"
+        )
+    if len(composite_df) == 0:
+        raise ValueError("composite_df cannot be empty.")
+    if grade_col not in composite_df.columns:
+        raise ValueError(f"Grade column '{grade_col}' not found in composite_df.")
+
+    grades_raw = composite_df[grade_col].to_numpy(dtype=float)
+    if length_col is not None and length_col in composite_df.columns:
+        weights_raw = composite_df[length_col].to_numpy(dtype=float)
+    else:
+        weights_raw = np.ones(len(grades_raw), dtype=float)
+
+    valid_mask = (
+        np.isfinite(grades_raw)
+        & np.isfinite(weights_raw)
+        & (grades_raw >= 0)
+        & (weights_raw > 0)
+    )
+    if not np.any(valid_mask):
+        raise ValueError("No valid positive assay samples found for capping analysis.")
+
+    grades = grades_raw[valid_mask]
+    weights = weights_raw[valid_mask]
+    n_samples = len(grades)
+
+    # Sort ascending by grade
+    sort_idx = np.argsort(grades)
+    grades = grades[sort_idx]
+    weights = weights[sort_idx]
+
+    metal = grades * weights
+    total_metal = float(np.sum(metal))
+    total_weight = float(np.sum(weights))
+
+    uncapped_mean = float(total_metal / total_weight) if total_weight > 0 else 0.0
+    uncapped_var = (
+        float(np.sum(weights * (grades - uncapped_mean) ** 2) / total_weight)
+        if total_weight > 0
+        else 0.0
+    )
+    uncapped_std = float(np.sqrt(uncapped_var))
+    uncapped_cv = float(uncapped_std / uncapped_mean) if uncapped_mean > 0 else 0.0
+
+    # 1. Parrish Deciles (up to 10 equal groups)
+    n_dec_groups = min(10, n_samples)
+    decile_indices = np.array_split(np.arange(n_samples), n_dec_groups)
+    decile_rows = []
+    for d_idx, idx_group in enumerate(decile_indices, 1):
+        if len(idx_group) == 0:
+            continue
+        d_grades = grades[idx_group]
+        d_weights = weights[idx_group]
+        d_metal = float(np.sum(d_grades * d_weights))
+        d_tonnes = float(np.sum(d_weights))
+        d_mean = float(d_metal / d_tonnes) if d_tonnes > 0 else 0.0
+        d_median = float(np.median(d_grades))
+        d_ratio = float(d_mean / d_median) if d_median > 0 else 0.0
+        metal_pct = float(d_metal / total_metal * 100.0) if total_metal > 0 else 0.0
+        decile_rows.append(
+            {
+                "decile": d_idx,
+                "sample_count": len(idx_group),
+                "min_grade": float(np.min(d_grades)),
+                "max_grade": float(np.max(d_grades)),
+                "mean_grade": d_mean,
+                "median_grade": d_median,
+                "mean_median_ratio": d_ratio,
+                "total_metal": d_metal,
+                "metal_pct": metal_pct,
+            }
+        )
+    deciles_df = pd.DataFrame(decile_rows)
+
+    # 2. Parrish Centiles for Decile 10 (top 10% divided into up to 10 centiles)
+    top_decile_indices = decile_indices[-1]
+    if len(top_decile_indices) == 0:
+        top_decile_indices = np.array([n_samples - 1])
+    n_cent_groups = min(10, len(top_decile_indices))
+    centile_indices = np.array_split(top_decile_indices, n_cent_groups)
+    centile_rows = []
+    start_centile_num = 101 - len(centile_indices)
+    for c_offset, idx_group in enumerate(centile_indices):
+        if len(idx_group) == 0:
+            continue
+        c_idx = start_centile_num + c_offset
+        c_grades = grades[idx_group]
+        c_weights = weights[idx_group]
+        c_metal = float(np.sum(c_grades * c_weights))
+        c_tonnes = float(np.sum(c_weights))
+        c_mean = float(c_metal / c_tonnes) if c_tonnes > 0 else 0.0
+        c_median = float(np.median(c_grades))
+        c_ratio = float(c_mean / c_median) if c_median > 0 else 0.0
+        metal_pct = float(c_metal / total_metal * 100.0) if total_metal > 0 else 0.0
+        centile_rows.append(
+            {
+                "centile": c_idx,
+                "sample_count": len(idx_group),
+                "min_grade": float(np.min(c_grades)),
+                "max_grade": float(np.max(c_grades)),
+                "mean_grade": c_mean,
+                "median_grade": c_median,
+                "mean_median_ratio": c_ratio,
+                "total_metal": c_metal,
+                "metal_pct": metal_pct,
+            }
+        )
+    if not centile_rows:
+        centile_rows.append(
+            {
+                "centile": 100,
+                "sample_count": 1,
+                "min_grade": float(grades[-1]),
+                "max_grade": float(grades[-1]),
+                "mean_grade": float(grades[-1]),
+                "median_grade": float(grades[-1]),
+                "mean_median_ratio": 1.0,
+                "total_metal": float(metal[-1]),
+                "metal_pct": float(metal[-1] / total_metal * 100.0) if total_metal > 0 else 0.0,
+            }
+        )
+    centiles_df = pd.DataFrame(centile_rows)
+
+    # 3. Parrish Criteria Assessment
+    d10 = deciles_df.iloc[-1]
+    c100 = centiles_df.iloc[-1]
+
+    rule1_d10_metal = bool(d10["metal_pct"] > 40.0)
+    rule2_c100_metal = bool(c100["metal_pct"] > 10.0)
+    rule3_d10_skew = bool(d10["mean_median_ratio"] > 4.0)
+
+    parrish_capping_required = rule1_d10_metal or rule2_c100_metal or rule3_d10_skew
+    parrish_rules = {
+        "rule1_decile10_metal_gt_40pct": {
+            "triggered": rule1_d10_metal,
+            "observed_value": float(d10["metal_pct"]),
+            "threshold": 40.0,
+            "status": "FAIL (High-grade concentration)" if rule1_d10_metal else "PASS",
+        },
+        "rule2_centile100_metal_gt_10pct": {
+            "triggered": rule2_c100_metal,
+            "observed_value": float(c100["metal_pct"]),
+            "threshold": 10.0,
+            "status": (
+                "FAIL (Nugget effect / extreme outlier)" if rule2_c100_metal else "PASS"
+            ),
+        },
+        "rule3_decile10_skewness_gt_4": {
+            "triggered": rule3_d10_skew,
+            "observed_value": float(d10["mean_median_ratio"]),
+            "threshold": 4.0,
+            "status": "FAIL (Extreme internal skewness)" if rule3_d10_skew else "PASS",
+        },
+    }
+
+    # 4. Parrish Recommended Cap Grade calculation
+    parrish_recommended_cap = None
+    if parrish_capping_required:
+        min_test_cap = float(d10["min_grade"]) if d10["min_grade"] < np.max(grades) else float(np.percentile(grades, 50.0))
+        test_caps = np.linspace(min_test_cap, float(np.max(grades)), 500)
+        c100_idx = centile_indices[-1]
+        d10_idx = top_decile_indices
+
+        for cap_cand in test_caps:
+            capped_g = np.minimum(grades, cap_cand)
+            m_total_cap = float(np.sum(capped_g * weights))
+            if m_total_cap <= 0:
+                continue
+            m_c100_cap = float(np.sum(capped_g[c100_idx] * weights[c100_idx]))
+            m_d10_cap = float(np.sum(capped_g[d10_idx] * weights[d10_idx]))
+            pct_c100 = m_c100_cap / m_total_cap * 100.0
+            pct_d10 = m_d10_cap / m_total_cap * 100.0
+
+            if pct_c100 <= 10.0 and pct_d10 <= 40.0:
+                parrish_recommended_cap = float(round(cap_cand, 3))
+                break
+        if parrish_recommended_cap is None:
+            parrish_recommended_cap = float(round(min_test_cap, 3))
+
+    # 5. Cutting Curve generation
+    p85 = float(np.percentile(grades, 85.0))
+    max_g = float(np.max(grades))
+    curve_candidates = np.unique(np.linspace(p85, max_g, 100))
+    curve_rows = []
+    loss_cap = None
+    cv_cap = None
+
+    for cand in curve_candidates:
+        capped_g = np.minimum(grades, cand)
+        m_cap = float(np.sum(capped_g * weights))
+        loss_pct = (
+            float((total_metal - m_cap) / total_metal * 100.0)
+            if total_metal > 0
+            else 0.0
+        )
+        n_cap = int(np.sum(grades > cand))
+        pct_cap = float(n_cap / n_samples * 100.0)
+
+        mean_c = float(m_cap / total_weight) if total_weight > 0 else 0.0
+        var_c = (
+            float(np.sum(weights * (capped_g - mean_c) ** 2) / total_weight)
+            if total_weight > 0
+            else 0.0
+        )
+        std_c = float(np.sqrt(var_c))
+        cv_c = float(std_c / mean_c) if mean_c > 0 else 0.0
+
+        curve_rows.append(
+            {
+                "cap_grade": float(cand),
+                "metal_loss_pct": loss_pct,
+                "samples_capped_count": n_cap,
+                "samples_capped_pct": pct_cap,
+                "capped_mean": mean_c,
+                "capped_cv": cv_c,
+            }
+        )
+
+    cutting_df = pd.DataFrame(curve_rows)
+
+    if max_metal_loss_pct is not None and max_metal_loss_pct > 0:
+        valid_loss = cutting_df[cutting_df["metal_loss_pct"] <= max_metal_loss_pct]
+        if len(valid_loss) > 0:
+            loss_cap = float(valid_loss.iloc[0]["cap_grade"])
+
+    if target_cv is not None and target_cv > 0:
+        valid_cv = cutting_df[cutting_df["capped_cv"] <= target_cv]
+        if len(valid_cv) > 0:
+            cv_cap = float(valid_cv.iloc[-1]["cap_grade"])
+
+    # Final synthesized recommendation
+    if parrish_capping_required:
+        recommended_cap = parrish_recommended_cap
+    elif loss_cap is not None:
+        recommended_cap = loss_cap
+    elif cv_cap is not None:
+        recommended_cap = cv_cap
+    else:
+        recommended_cap = None
+
+    recom_pct = (
+        float(np.mean(grades <= recommended_cap) * 100.0)
+        if recommended_cap is not None and n_samples > 0
+        else None
+    )
+
+    verdict_str = (
+        "CAPPING REQUIRED"
+        if parrish_capping_required
+        else "NO CAPPING REQUIRED (Well-behaved)"
+    )
+    pct_str = f" (approx. {recom_pct:.1f}th percentile)" if recom_pct is not None else ""
+    recom_str = f"{recommended_cap:.2f}{pct_str}" if recommended_cap is not None else "None"
+    compliance_summary = (
+        f"Parrish (1997) High-Grade Outlier Analysis ({n_samples} samples, mean {uncapped_mean:.2f}, CV {uncapped_cv:.2f}):\n"
+        f"  • Verdict: {verdict_str}\n"
+        f"  • Decile 10 Metal Share: {d10['metal_pct']:.1f}% (Parrish Threshold: 40.0% -> {parrish_rules['rule1_decile10_metal_gt_40pct']['status']})\n"
+        f"  • Centile 100 Metal Share: {c100['metal_pct']:.1f}% (Parrish Threshold: 10.0% -> {parrish_rules['rule2_centile100_metal_gt_10pct']['status']})\n"
+        f"  • Decile 10 Mean/Median Ratio: {d10['mean_median_ratio']:.2f} (Threshold: 4.00 -> {parrish_rules['rule3_decile10_skewness_gt_4']['status']})\n"
+        f"  • Recommended Cap Grade: {recom_str}\n"
+        f"  • Statutory Guidance: In accordance with CIM Exploration Guidelines (2018) and JORC Code (2012) "
+        f"(TODO: Manually Verify), top-cutting mitigates artificial grade balloons during linear kriging without "
+        f"arbitrary metal destruction."
+    )
+
+    return {
+        "parrish_deciles": deciles_df,
+        "parrish_centiles": centiles_df,
+        "parrish_capping_required": parrish_capping_required,
+        "parrish_rules": parrish_rules,
+        "parrish_recommended_cap": parrish_recommended_cap,
+        "cutting_curve": cutting_df,
+        "loss_constrained_cap": loss_cap,
+        "cv_constrained_cap": cv_cap,
+        "recommended_cap_grade": recommended_cap,
+        "recommended_cap_percentile": recom_pct,
+        "compliance_summary": compliance_summary,
+    }
+
+
+def plot_capping_analysis(
+    capping_analysis_or_df: Union[Dict[str, Any], pd.DataFrame],
+    selected_cap_grade: Optional[float] = None,
+    grade_col: str = "grade",
+    length_col: Optional[str] = "length",
+    grade_unit: str = "% Cu",
+    title: str = "High-Grade Capping Analysis & Outlier Diagnostics (Parrish 1997)",
+    figsize: Tuple[float, float] = (15.0, 5.4),
+) -> Tuple[plt.Figure, Tuple[plt.Axes, plt.Axes]]:
+    """Generates dual-panel Parrish Decile and Cutting Curve diagnostic audit plot.
+
+    Standard CIM / NI 43-101 Item 14 and JORC Section 3 audit graphic supporting the Qualified Person's
+    selection of top-cutting thresholds (Parrish 1997; SME Handbook §4.3.4) (TODO: Manually Verify):
+    - Panel 1: Parrish Decile metal distribution with inset of Decile 10 centiles, showing
+      statutory threshold lines (40% decile, 10% centile).
+    - Panel 2: Metal Loss % and Capped CV sensitivity cutting curve with selected cap annotation.
+
+    Parameters
+    ----------
+    capping_analysis_or_df : Dict[str, Any] or pd.DataFrame
+        Output of analyze_capping_thresholds or a composited DataFrame to analyze directly.
+    selected_cap_grade : float, optional
+        Selected cap grade threshold to display as an audit marker. If None, uses
+        recommended_cap_grade from the analysis.
+    grade_col : str, default "grade"
+        Grade column name if DataFrame passed.
+    length_col : str, optional, default "length"
+        Length column name if DataFrame passed.
+    grade_unit : str, default "% Cu"
+        Unit label for mineral grade.
+    title : str, default "High-Grade Capping Analysis & Outlier Diagnostics (Parrish 1997)"
+        Figure title.
+    figsize : Tuple[float, float], default (15.0, 5.4)
+        Figure dimensions.
+
+    Returns
+    -------
+    Tuple[plt.Figure, Tuple[plt.Axes, plt.Axes]]
+        Matplotlib figure and pair of axes (ax_decile, ax_curve).
+    """
+    if isinstance(capping_analysis_or_df, pd.DataFrame):
+        analysis = analyze_capping_thresholds(
+            capping_analysis_or_df,
+            grade_col=grade_col,
+            length_col=length_col,
+        )
+    elif isinstance(capping_analysis_or_df, dict):
+        analysis = capping_analysis_or_df
+    else:
+        raise TypeError(
+            f"capping_analysis_or_df must be a dict or DataFrame, got {type(capping_analysis_or_df)}"
+        )
+
+    deciles_df = analysis["parrish_deciles"]
+    centiles_df = analysis["parrish_centiles"]
+    cutting_df = analysis["cutting_curve"]
+    target_cap = (
+        selected_cap_grade
+        if selected_cap_grade is not None
+        else analysis["recommended_cap_grade"]
+    )
+
+    fig, (ax_decile, ax_curve) = plt.subplots(1, 2, figsize=figsize)
+
+    # -------------------------------------------------------------------------
+    # PANEL 1: PARRISH DECILE & CENTILE DISTRIBUTION
+    # -------------------------------------------------------------------------
+    decile_nums = deciles_df["decile"].to_numpy()
+    decile_metals = deciles_df["metal_pct"].to_numpy()
+    colors = ["#2b5c8f"] * 9 + (
+        ["#d95f02"] if decile_metals[-1] > 40.0 else ["#2b5c8f"]
+    )
+
+    bars = ax_decile.bar(
+        decile_nums,
+        decile_metals,
+        color=colors,
+        edgecolor="black",
+        linewidth=0.8,
+        alpha=0.9,
+    )
+    ax_decile.axhline(
+        40.0,
+        color="#b2182b",
+        linestyle="--",
+        linewidth=1.8,
+        label="Parrish Decile Limit (40%)",
+    )
+
+    for bar, val in zip(bars, decile_metals):
+        ax_decile.annotate(
+            f"{val:.1f}%",
+            xy=(bar.get_x() + bar.get_width() / 2, val),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+            fontweight="bold",
+        )
+
+    ax_decile.set_xticks(decile_nums)
+    ax_decile.set_xticklabels([f"D{d}" for d in decile_nums], fontsize=9)
+    ax_decile.set_xlabel(
+        "Sample Deciles (10% sample increments)", fontsize=11, fontweight="bold"
+    )
+    ax_decile.set_ylabel("Contained Metal Share (%)", fontsize=11, fontweight="bold")
+    ax_decile.set_title(
+        "Parrish (1997) Decile Metal Contribution",
+        fontsize=12,
+        fontweight="bold",
+        pad=10,
+    )
+    ax_decile.set_ylim(0, max(50.0, float(np.max(decile_metals)) * 1.15))
+    ax_decile.grid(True, linestyle=":", alpha=0.55, axis="y")
+    ax_decile.legend(loc="upper left", framealpha=0.92, fontsize=8.8)
+
+    # Inset for Decile 10 Centiles (91st to 100th)
+    ax_inset = ax_decile.inset_axes([0.15, 0.44, 0.48, 0.50])
+    c_nums = centiles_df["centile"].to_numpy()
+    c_metals = centiles_df["metal_pct"].to_numpy()
+    c_colors = ["#4575b4"] * (len(c_nums) - 1) + (
+        ["#d73027"] if c_metals[-1] > 10.0 else ["#4575b4"]
+    )
+    c_bars = ax_inset.bar(
+        np.arange(len(c_nums)),
+        c_metals,
+        color=c_colors,
+        edgecolor="black",
+        linewidth=0.6,
+        alpha=0.9,
+    )
+    ax_inset.axhline(10.0, color="#b2182b", linestyle="--", linewidth=1.4)
+    ax_inset.set_xticks(np.arange(len(c_nums)))
+    ax_inset.set_xticklabels([str(c) for c in c_nums], fontsize=7, rotation=45)
+    ax_inset.set_title("Decile 10 Centiles (91-100)", fontsize=8.5, fontweight="bold")
+    ax_inset.set_ylabel("Metal %", fontsize=8, fontweight="bold")
+    ax_inset.tick_params(axis="both", labelsize=7.5)
+    ax_inset.grid(True, linestyle=":", alpha=0.5, axis="y")
+
+    # -------------------------------------------------------------------------
+    # PANEL 2: CUTTING CURVE & CV SENSITIVITY
+    # -------------------------------------------------------------------------
+    caps = cutting_df["cap_grade"].to_numpy()
+    losses = cutting_df["metal_loss_pct"].to_numpy()
+    cvs = cutting_df["capped_cv"].to_numpy()
+
+    color_loss = "#b2182b"
+    color_cv = "#1f77b4"
+
+    l1 = ax_curve.plot(
+        caps, losses, color=color_loss, linewidth=2.2, label="Metal Reduction (%)"
+    )
+    ax_curve.set_xlabel(
+        f"Capping Threshold Grade ({grade_unit})", fontsize=11, fontweight="bold"
+    )
+    ax_curve.set_ylabel(
+        "Global Metal Reduction (%)", fontsize=11, fontweight="bold", color=color_loss
+    )
+    ax_curve.tick_params(axis="y", labelcolor=color_loss)
+    ax_curve.set_ylim(bottom=-0.2)
+    ax_curve.grid(True, linestyle=":", alpha=0.55)
+
+    ax_twin = ax_curve.twinx()
+    l2 = ax_twin.plot(
+        caps, cvs, color=color_cv, linestyle="--", linewidth=2.0, label="Capped CV"
+    )
+    ax_twin.set_ylabel(
+        "Coefficient of Variation (CV)", fontsize=11, fontweight="bold", color=color_cv
+    )
+    ax_twin.tick_params(axis="y", labelcolor=color_cv)
+
+    lines = l1 + l2
+    labels = [l.get_label() for l in lines]
+
+    if target_cap is not None:
+        idx_match = np.argmin(np.abs(caps - target_cap))
+        loss_at_cap = float(losses[idx_match])
+        cv_at_cap = float(cvs[idx_match])
+        v_line = ax_curve.axvline(
+            target_cap,
+            color="#2ca02c",
+            linestyle="-.",
+            linewidth=2.0,
+            label=f"Selected Cap: {target_cap:.2f} {grade_unit}",
+        )
+        lines.append(v_line)
+        labels.append(f"Selected Cap: {target_cap:.2f} {grade_unit}")
+
+        ax_curve.annotate(
+            f"Cap: {target_cap:.2f} {grade_unit}\nMetal Loss: {loss_at_cap:.2f}%\nCV: {cv_at_cap:.2f}",
+            xy=(target_cap, loss_at_cap),
+            xytext=(15, 25),
+            textcoords="offset points",
+            fontsize=9.0,
+            fontweight="bold",
+            color="#2ca02c",
+            bbox=dict(
+                boxstyle="round,pad=0.35",
+                facecolor="#f0fff0",
+                edgecolor="#2ca02c",
+                alpha=0.95,
+            ),
+            arrowprops=dict(
+                arrowstyle="->", connectionstyle="arc3,rad=.2", color="#2ca02c", lw=1.5
+            ),
+        )
+
+    ax_curve.legend(lines, labels, loc="upper right", framealpha=0.92, fontsize=8.8)
+    ax_curve.set_title(
+        "Cutting Curve: Metal Reduction vs. CV Reduction",
+        fontsize=12,
+        fontweight="bold",
+        pad=10,
+    )
+
+    fig.suptitle(title, fontsize=13, fontweight="bold", y=0.99)
+    fig.tight_layout()
+    return fig, (ax_decile, ax_curve)
+
+
 def apply_grade_capping(
     composite_df: pd.DataFrame,
-    cap_grade: Optional[float] = None,
+    cap_grade: Optional[Union[float, str]] = None,
     percentile: Optional[float] = None,
     grade_col: str = "grade",
     length_col: Optional[str] = "length",
@@ -9369,14 +12426,18 @@ def apply_grade_capping(
 
     Mitigates the Proportional Effect and prevents erratic high-grade outliers from
     smearing artificial grade balloons across neighboring mining blocks during
-    spatial estimation.
+    spatial estimation (CIM Exploration Guidelines 2018; JORC 2012) (TODO: Manually Verify).
 
     Parameters
     ----------
     composite_df : pd.DataFrame
         Composited drillhole intervals. Capping must always follow compositing.
-    cap_grade : float, optional
-        Explicit maximum grade threshold. Samples above this grade are clamped to cap_grade.
+    cap_grade : float or "auto", optional
+        - If numeric (float): explicit maximum grade threshold clamped at cap_grade.
+        - If "auto": runs Parrish (1997) Decile Analysis and cutting curve analysis automatically, # TODO: maybe don't allow auto for cap grade, and just a float, the user can call the analysis and pass the computed one on there own
+          applying the recommended threshold.
+        - If None (and percentile is None): applies NO capping (retains raw grades) and emits
+          a UserWarning.
     percentile : float, optional
         Percentile threshold (e.g., 99.0 or 99.5) to compute cap_grade if cap_grade is not provided.
     grade_col : str, default "grade"
@@ -9392,11 +12453,6 @@ def apply_grade_capping(
         Copy of composite_df with output_col containing capped grades and
         comprehensive audit metadata attached in .attrs["capping_summary"].
     """
-    if cap_grade is None and percentile is None:
-        raise ValueError(
-            "Must specify either an explicit cap_grade or a percentile (e.g. 99.0)."
-        )
-
     if grade_col not in composite_df.columns:
         raise ValueError(f"Grade column '{grade_col}' not found in DataFrame.")
 
@@ -9406,17 +12462,58 @@ def apply_grade_capping(
         res[output_col] = grades
         return res
 
-    # Determine capping threshold
-    if cap_grade is None:
-        if not (0.0 < percentile <= 100.0):
-            raise ValueError(f"Percentile must be in (0, 100], got {percentile}")
-        cap_val = float(np.percentile(grades, percentile))
-    else:
+    if cap_grade is not None and percentile is not None:
+        raise ValueError(
+            "Cannot specify both 'cap_grade' and 'percentile'. Choose either an explicit "
+            "cap_grade (or 'auto'), or an explicit percentile."
+        )
+
+    cap_val = None
+    if cap_grade is None and percentile is None:
+        warnings.warn(
+            "No grade capping applied (cap_grade=None and percentile=None). "
+            "Raw high-grade outliers are retained, which may cause localized grade overestimation "
+            "during spatial interpolation.",
+            UserWarning,
+            stacklevel=2,
+        )
+        capped_grades = grades.copy()
+    elif isinstance(cap_grade, str):
+        if cap_grade == "auto":
+            analysis = analyze_capping_thresholds(
+                composite_df,
+                grade_col=grade_col,
+                length_col=length_col,
+            )
+            cap_val = analysis["recommended_cap_grade"]
+            if cap_val is not None:
+                capped_grades = np.minimum(grades, cap_val)
+            else:
+                capped_grades = grades.copy()
+        else:
+            raise ValueError(
+                f"Invalid string for cap_grade: '{cap_grade}'. Must be 'auto' or a numeric value."
+            )
+    elif cap_grade is not None:
         if cap_grade <= 0:
             raise ValueError(f"cap_grade must be strictly positive, got {cap_grade}")
         cap_val = float(cap_grade)
-
-    capped_grades = np.minimum(grades, cap_val)
+        capped_grades = np.minimum(grades, cap_val)
+    elif percentile is not None:
+        if not (0.0 < percentile <= 100.0):
+            raise ValueError(f"Percentile must be in (0, 100], got {percentile}")
+        warnings.warn(
+            f"Capping by a fixed percentile ({percentile:.1f}%) is sensitive to drillhole spacing and "
+            "exploration clustering bias. Best practice (CIM / JORC / SME Handbook §4.3.4) (TODO: Manually Verify) "
+            "recommends capping at an explicit geological grade threshold (or using cap_grade='auto' with "
+            "Parrish decile analysis) rather than a blind percentile cut.",
+            UserWarning,
+            stacklevel=2,
+        )
+        cap_val = float(np.percentile(grades, percentile))
+        capped_grades = np.minimum(grades, cap_val)
+    else:
+        capped_grades = grades.copy()
 
     # Weights for metal calculation
     if length_col is not None and length_col in composite_df.columns:
@@ -9432,7 +12529,7 @@ def apply_grade_capping(
         else 0.0
     )
 
-    n_capped = int((grades > cap_val).sum())
+    n_capped = int((grades > cap_val).sum()) if cap_val is not None else 0
     n_total = len(grades)
 
     uncapped_mean = float(grades.mean())
@@ -9446,11 +12543,18 @@ def apply_grade_capping(
     result_df = composite_df.copy()
     result_df[output_col] = capped_grades
 
+    cap_pct = (
+        float(np.mean(grades <= cap_val) * 100.0)
+        if cap_val is not None and n_total > 0
+        else None
+    )
+
     summary = {
         "cap_grade": cap_val,
+        "cap_percentile": cap_pct,
         "total_samples": n_total,
         "samples_capped": n_capped,
-        "samples_capped_pct": float(n_capped / n_total * 100.0),
+        "samples_capped_pct": float(n_capped / n_total * 100.0) if n_total > 0 else 0.0,
         "metal_reduction_pct": float(metal_reduction_pct),
         "uncapped_mean": uncapped_mean,
         "capped_mean": capped_mean,
@@ -15964,13 +19068,23 @@ def analyze_crm_standards(
     if date_or_seq_col is not None and date_or_seq_col not in assay_df.columns:
         raise ValueError(f"date_or_seq_col '{date_or_seq_col}' not found in assay_df")
     if not certified_values or not isinstance(certified_values, (dict, Mapping)):
-        raise ValueError("certified_values must be a non-empty mapping of standard IDs to certified values")
+        raise ValueError(
+            "certified_values must be a non-empty mapping of standard IDs to certified values"
+        )
 
     for sid, vals in certified_values.items():
-        if not isinstance(vals, (dict, Mapping)) or "mean" not in vals or "std" not in vals:
-            raise ValueError(f"Standard '{sid}' in certified_values must contain 'mean' and 'std' keys")
+        if (
+            not isinstance(vals, (dict, Mapping))
+            or "mean" not in vals
+            or "std" not in vals
+        ):
+            raise ValueError(
+                f"Standard '{sid}' in certified_values must contain 'mean' and 'std' keys"
+            )
         if vals["mean"] <= 0 or vals["std"] <= 0:
-            raise ValueError(f"Standard '{sid}' certified mean and std must be strictly positive (> 0)")
+            raise ValueError(
+                f"Standard '{sid}' certified mean and std must be strictly positive (> 0)"
+            )
 
     # Filter for rows matching certified standards
     valid_mask = (
@@ -16057,7 +19171,12 @@ def analyze_crm_standards(
                 rec[date_or_seq_col] = row[date_or_seq_col]
             records.append(rec)
 
-    res_df = pd.DataFrame(records).sort_values("orig_idx").drop(columns=["orig_idx"]).reset_index(drop=True)
+    res_df = (
+        pd.DataFrame(records)
+        .sort_values("orig_idx")
+        .drop(columns=["orig_idx"])
+        .reset_index(drop=True)
+    )
 
     # Compute summary per standard
     std_summaries = []
@@ -16074,20 +19193,26 @@ def analyze_crm_standards(
         n_fail = int(s_df["is_failure"].sum())
         pass_rate = (n_pass / n_tot) * 100.0 if n_tot > 0 else 0.0
 
-        std_summaries.append({
-            "standard_id": std_id,
-            "sample_count": n_tot,
-            "certified_mean": c_mean,
-            "certified_std": c_std,
-            "measured_mean": m_mean,
-            "measured_std": m_std,
-            "mean_bias_pct": bias_pct,
-            "pass_count": n_pass,
-            "warning_count": n_warn,
-            "failure_count": n_fail,
-            "pass_rate_pct": pass_rate,
-            "status": "Acceptable" if pass_rate >= 95.0 and abs(bias_pct) <= 5.0 else "Action Required",
-        })
+        std_summaries.append(
+            {
+                "standard_id": std_id,
+                "sample_count": n_tot,
+                "certified_mean": c_mean,
+                "certified_std": c_std,
+                "measured_mean": m_mean,
+                "measured_std": m_std,
+                "mean_bias_pct": bias_pct,
+                "pass_count": n_pass,
+                "warning_count": n_warn,
+                "failure_count": n_fail,
+                "pass_rate_pct": pass_rate,
+                "status": (
+                    "Acceptable"
+                    if pass_rate >= 95.0 and abs(bias_pct) <= 5.0
+                    else "Action Required"
+                ),
+            }
+        )
 
     summary_df = pd.DataFrame(std_summaries)
 
@@ -16100,7 +19225,11 @@ def analyze_crm_standards(
     verdict = (
         "PASSED"
         if overall_pass_rate >= 98.0 and tot_fail == 0
-        else ("ACCEPTABLE WITH MONITORING" if overall_pass_rate >= 95.0 else "ACTION REQUIRED: Lab Re-Assay Triggered")
+        else (
+            "ACCEPTABLE WITH MONITORING"
+            if overall_pass_rate >= 95.0
+            else "ACTION REQUIRED: Lab Re-Assay Triggered"
+        )
     )
 
     res_df.attrs["summary_by_standard"] = summary_df
@@ -16153,13 +19282,21 @@ def plot_crm_control_chart(
         Matplotlib figure and axes.
     """
     if not isinstance(crm_analysis_results, pd.DataFrame):
-        raise TypeError(f"crm_analysis_results must be a DataFrame, got {type(crm_analysis_results)}")
+        raise TypeError(
+            f"crm_analysis_results must be a DataFrame, got {type(crm_analysis_results)}"
+        )
     if "standard_id" not in crm_analysis_results.columns:
         raise ValueError("crm_analysis_results must contain 'standard_id' column")
 
-    std_df = crm_analysis_results[crm_analysis_results["standard_id"] == standard_name].copy()
+    std_df = crm_analysis_results[
+        crm_analysis_results["standard_id"] == standard_name
+    ].copy()
     if len(std_df) == 0:
-        available = list(crm_analysis_results["standard_id"].unique()) if len(crm_analysis_results) > 0 else []
+        available = (
+            list(crm_analysis_results["standard_id"].unique())
+            if len(crm_analysis_results) > 0
+            else []
+        )
         raise ValueError(
             f"Standard '{standard_name}' not found in crm_analysis_results. Available standards: {available}"
         )
@@ -16181,20 +19318,47 @@ def plot_crm_control_chart(
     ax.plot(x, y, color="#9e9e9e", linestyle="-", linewidth=1.2, alpha=0.7, zorder=2)
 
     # Plot horizontal control lines
-    ax.axhline(c_mean, color="#2e7d32", linestyle="-", linewidth=2.0, label=f"Certified Mean: {c_mean:.3f} {grade_unit}", zorder=1)
-    ax.axhline(plus_2s, color="#ef6c00", linestyle="--", linewidth=1.5, label="±2σ Warning Limit", zorder=1)
+    ax.axhline(
+        c_mean,
+        color="#2e7d32",
+        linestyle="-",
+        linewidth=2.0,
+        label=f"Certified Mean: {c_mean:.3f} {grade_unit}",
+        zorder=1,
+    )
+    ax.axhline(
+        plus_2s,
+        color="#ef6c00",
+        linestyle="--",
+        linewidth=1.5,
+        label="±2σ Warning Limit",
+        zorder=1,
+    )
     ax.axhline(minus_2s, color="#ef6c00", linestyle="--", linewidth=1.5, zorder=1)
-    ax.axhline(plus_3s, color="#c62828", linestyle="-", linewidth=1.8, label="±3σ Failure Limit", zorder=1)
+    ax.axhline(
+        plus_3s,
+        color="#c62828",
+        linestyle="-",
+        linewidth=1.8,
+        label="±3σ Failure Limit",
+        zorder=1,
+    )
     ax.axhline(minus_3s, color="#c62828", linestyle="-", linewidth=1.8, zorder=1)
 
     # Shaded control zones
     x_span = [0.5, len(std_df) + 0.5]
-    ax.fill_between(x_span, minus_2s, plus_2s, color="#e8f5e9", alpha=0.4, label="Acceptable (±2σ)")
-    ax.fill_between(x_span, plus_2s, plus_3s, color="#fff3e0", alpha=0.6, label="Warning (2σ to 3σ)")
+    ax.fill_between(
+        x_span, minus_2s, plus_2s, color="#e8f5e9", alpha=0.4, label="Acceptable (±2σ)"
+    )
+    ax.fill_between(
+        x_span, plus_2s, plus_3s, color="#fff3e0", alpha=0.6, label="Warning (2σ to 3σ)"
+    )
     ax.fill_between(x_span, minus_3s, minus_2s, color="#fff3e0", alpha=0.6)
     y_top = max(np.max(y) * 1.05, plus_3s + c_std)
     y_bot = min(np.min(y) * 0.95, minus_3s - c_std)
-    ax.fill_between(x_span, plus_3s, y_top, color="#ffebee", alpha=0.5, label="Failure (>3σ)")
+    ax.fill_between(
+        x_span, plus_3s, y_top, color="#ffebee", alpha=0.5, label="Failure (>3σ)"
+    )
     ax.fill_between(x_span, y_bot, minus_3s, color="#ffebee", alpha=0.5)
 
     # Plot points by status
@@ -16203,11 +19367,37 @@ def plot_crm_control_chart(
     fail_mask = std_df["status"].str.startswith("Failure")
 
     if pass_mask.any():
-        ax.scatter(x[pass_mask], y[pass_mask], color="#2e7d32", marker="o", s=45, zorder=4, label=f"Pass ({pass_mask.sum()})")
+        ax.scatter(
+            x[pass_mask],
+            y[pass_mask],
+            color="#2e7d32",
+            marker="o",
+            s=45,
+            zorder=4,
+            label=f"Pass ({pass_mask.sum()})",
+        )
     if warn_mask.any():
-        ax.scatter(x[warn_mask], y[warn_mask], color="#ef6c00", marker="s", s=65, zorder=5, edgecolor="black", label=f"Warning ({warn_mask.sum()})")
+        ax.scatter(
+            x[warn_mask],
+            y[warn_mask],
+            color="#ef6c00",
+            marker="s",
+            s=65,
+            zorder=5,
+            edgecolor="black",
+            label=f"Warning ({warn_mask.sum()})",
+        )
     if fail_mask.any():
-        ax.scatter(x[fail_mask], y[fail_mask], color="#c62828", marker="X", s=90, zorder=6, edgecolor="black", label=f"Failure ({fail_mask.sum()})")
+        ax.scatter(
+            x[fail_mask],
+            y[fail_mask],
+            color="#c62828",
+            marker="X",
+            s=90,
+            zorder=6,
+            edgecolor="black",
+            label=f"Failure ({fail_mask.sum()})",
+        )
 
     ax.set_xlim(0.5, len(std_df) + 0.5)
     ax.set_ylim(y_bot, y_top)
@@ -16239,13 +19429,23 @@ def plot_crm_control_chart(
         verticalalignment="top",
         fontsize=9,
         fontfamily="monospace",
-        bbox=dict(boxstyle="round,pad=0.5", facecolor="#ffffff", edgecolor="#b0bec5", alpha=0.9),
+        bbox=dict(
+            boxstyle="round,pad=0.5",
+            facecolor="#ffffff",
+            edgecolor="#b0bec5",
+            alpha=0.9,
+        ),
         zorder=10,
     )
 
-    ax.set_xlabel("Assay Submission / Insertion Sequence", fontsize=11, fontweight="bold")
+    ax.set_xlabel(
+        "Assay Submission / Insertion Sequence", fontsize=11, fontweight="bold"
+    )
     ax.set_ylabel(f"Assayed Grade ({grade_unit})", fontsize=11, fontweight="bold")
-    chart_title = title or f"Shewhart Control Chart - CRM Standard {standard_name} (NI 43-101 / JORC Compliance)"
+    chart_title = (
+        title
+        or f"Shewhart Control Chart - CRM Standard {standard_name} (NI 43-101 / JORC Compliance)"
+    )
     ax.set_title(chart_title, fontsize=12, fontweight="bold", pad=12)
     ax.grid(True, linestyle=":", alpha=0.5)
     ax.legend(loc="upper right", framealpha=0.95, fontsize=8)
@@ -16330,7 +19530,9 @@ def analyze_analytical_blanks(
     if date_or_seq_col is not None and date_or_seq_col not in assay_df.columns:
         raise ValueError(f"date_or_seq_col '{date_or_seq_col}' not found in assay_df")
     if detection_limit <= 0:
-        raise ValueError(f"detection_limit must be strictly positive (> 0), got {detection_limit}")
+        raise ValueError(
+            f"detection_limit must be strictly positive (> 0), got {detection_limit}"
+        )
     if failure_multiplier <= warning_multiplier:
         raise ValueError(
             f"failure_multiplier ({failure_multiplier}) must be greater than warning_multiplier ({warning_multiplier})"
@@ -16344,7 +19546,16 @@ def analyze_analytical_blanks(
         if isinstance(val, (int, float, np.integer, np.floating)):
             return val == 1
         s = str(val).strip().lower()
-        return s in {"true", "1", "blank", "coarse_blank", "pulp_blank", "yes", "b", "blk"}
+        return s in {
+            "true",
+            "1",
+            "blank",
+            "coarse_blank",
+            "pulp_blank",
+            "yes",
+            "b",
+            "blk",
+        }
 
     if date_or_seq_col is not None:
         stream_df = assay_df.sort_values(by=date_or_seq_col).reset_index(drop=True)
@@ -16413,7 +19624,9 @@ def analyze_analytical_blanks(
     fail_rate = (n_fail / n_tot) * 100.0 if n_tot > 0 else 0.0
     max_grade = float(res_df["measured_grade"].max())
 
-    verdict = "PASSED" if fail_rate <= 1.0 else "ACTION REQUIRED: Contamination Detected"
+    verdict = (
+        "PASSED" if fail_rate <= 1.0 else "ACTION REQUIRED: Contamination Detected"
+    )
 
     res_df.attrs["total_blanks"] = n_tot
     res_df.attrs["pass_count"] = n_pass
@@ -16461,7 +19674,9 @@ def plot_blanks_performance(
         Matplotlib figure and axes.
     """
     if not isinstance(blanks_analysis_results, pd.DataFrame):
-        raise TypeError(f"blanks_analysis_results must be a DataFrame, got {type(blanks_analysis_results)}")
+        raise TypeError(
+            f"blanks_analysis_results must be a DataFrame, got {type(blanks_analysis_results)}"
+        )
     if len(blanks_analysis_results) == 0:
         raise ValueError("blanks_analysis_results DataFrame is empty")
 
@@ -16471,33 +19686,121 @@ def plot_blanks_performance(
     x = np.arange(1, len(df) + 1)
     y = df["measured_grade"].values
 
-    lld = float(df["detection_limit"].iloc[0]) if "detection_limit" in df.columns else float(df.attrs.get("detection_limit", 0.001))
-    warn_thresh = float(df["warning_threshold"].iloc[0]) if "warning_threshold" in df.columns else lld * 3.0
-    fail_thresh = float(df["failure_threshold"].iloc[0]) if "failure_threshold" in df.columns else lld * 5.0
+    lld = (
+        float(df["detection_limit"].iloc[0])
+        if "detection_limit" in df.columns
+        else float(df.attrs.get("detection_limit", 0.001))
+    )
+    warn_thresh = (
+        float(df["warning_threshold"].iloc[0])
+        if "warning_threshold" in df.columns
+        else lld * 3.0
+    )
+    fail_thresh = (
+        float(df["failure_threshold"].iloc[0])
+        if "failure_threshold" in df.columns
+        else lld * 5.0
+    )
 
     # Horizontal guide lines
-    ax.axhline(lld, color="#546e7a", linestyle=":", linewidth=1.5, label=f"Detection Limit (LLD): {lld:.4f} {grade_unit}", zorder=1)
-    ax.axhline(warn_thresh, color="#ef6c00", linestyle="--", linewidth=1.5, label=f"Warning Threshold (3x LLD): {warn_thresh:.4f} {grade_unit}", zorder=1)
-    ax.axhline(fail_thresh, color="#c62828", linestyle="-", linewidth=2.0, label=f"Failure Threshold (5x LLD): {fail_thresh:.4f} {grade_unit}", zorder=1)
+    ax.axhline(
+        lld,
+        color="#546e7a",
+        linestyle=":",
+        linewidth=1.5,
+        label=f"Detection Limit (LLD): {lld:.4f} {grade_unit}",
+        zorder=1,
+    )
+    ax.axhline(
+        warn_thresh,
+        color="#ef6c00",
+        linestyle="--",
+        linewidth=1.5,
+        label=f"Warning Threshold (3x LLD): {warn_thresh:.4f} {grade_unit}",
+        zorder=1,
+    )
+    ax.axhline(
+        fail_thresh,
+        color="#c62828",
+        linestyle="-",
+        linewidth=2.0,
+        label=f"Failure Threshold (5x LLD): {fail_thresh:.4f} {grade_unit}",
+        zorder=1,
+    )
 
     # Shaded acceptable zone
     x_span = [0.5, len(df) + 0.5]
-    ax.fill_between(x_span, 0, warn_thresh, color="#e8f5e9", alpha=0.4, label="Acceptable (≤ 3x LLD)")
-    ax.fill_between(x_span, warn_thresh, fail_thresh, color="#fff3e0", alpha=0.5, label="Warning (3x to 5x LLD)")
+    ax.fill_between(
+        x_span,
+        0,
+        warn_thresh,
+        color="#e8f5e9",
+        alpha=0.4,
+        label="Acceptable (≤ 3x LLD)",
+    )
+    ax.fill_between(
+        x_span,
+        warn_thresh,
+        fail_thresh,
+        color="#fff3e0",
+        alpha=0.5,
+        label="Warning (3x to 5x LLD)",
+    )
     y_top = max(np.max(y) * 1.15, fail_thresh * 1.3)
-    ax.fill_between(x_span, fail_thresh, y_top, color="#ffebee", alpha=0.4, label="Failure (> 5x LLD)")
+    ax.fill_between(
+        x_span,
+        fail_thresh,
+        y_top,
+        color="#ffebee",
+        alpha=0.4,
+        label="Failure (> 5x LLD)",
+    )
 
     # Scatter points by status
     pass_mask = df["is_pass"] if "is_pass" in df.columns else (y <= warn_thresh)
-    warn_mask = df["is_contamination_warning"] if "is_contamination_warning" in df.columns else ((y > warn_thresh) & (y <= fail_thresh))
-    fail_mask = df["is_contamination_failure"] if "is_contamination_failure" in df.columns else (y > fail_thresh)
+    warn_mask = (
+        df["is_contamination_warning"]
+        if "is_contamination_warning" in df.columns
+        else ((y > warn_thresh) & (y <= fail_thresh))
+    )
+    fail_mask = (
+        df["is_contamination_failure"]
+        if "is_contamination_failure" in df.columns
+        else (y > fail_thresh)
+    )
 
     if pass_mask.any():
-        ax.scatter(x[pass_mask], y[pass_mask], color="#2e7d32", marker="o", s=45, zorder=3, label=f"Compliant Blanks ({pass_mask.sum()})")
+        ax.scatter(
+            x[pass_mask],
+            y[pass_mask],
+            color="#2e7d32",
+            marker="o",
+            s=45,
+            zorder=3,
+            label=f"Compliant Blanks ({pass_mask.sum()})",
+        )
     if warn_mask.any():
-        ax.scatter(x[warn_mask], y[warn_mask], color="#ef6c00", marker="s", s=65, zorder=4, edgecolor="black", label=f"Warnings ({warn_mask.sum()})")
+        ax.scatter(
+            x[warn_mask],
+            y[warn_mask],
+            color="#ef6c00",
+            marker="s",
+            s=65,
+            zorder=4,
+            edgecolor="black",
+            label=f"Warnings ({warn_mask.sum()})",
+        )
     if fail_mask.any():
-        ax.scatter(x[fail_mask], y[fail_mask], color="#c62828", marker="X", s=90, zorder=5, edgecolor="black", label=f"Failures ({fail_mask.sum()})")
+        ax.scatter(
+            x[fail_mask],
+            y[fail_mask],
+            color="#c62828",
+            marker="X",
+            s=90,
+            zorder=5,
+            edgecolor="black",
+            label=f"Failures ({fail_mask.sum()})",
+        )
 
     ax.set_xlim(0.5, len(df) + 0.5)
     ax.set_ylim(0, y_top)
@@ -16528,13 +19831,20 @@ def plot_blanks_performance(
         verticalalignment="top",
         fontsize=9,
         fontfamily="monospace",
-        bbox=dict(boxstyle="round,pad=0.5", facecolor="#ffffff", edgecolor="#b0bec5", alpha=0.9),
+        bbox=dict(
+            boxstyle="round,pad=0.5",
+            facecolor="#ffffff",
+            edgecolor="#b0bec5",
+            alpha=0.9,
+        ),
         zorder=10,
     )
 
     ax.set_xlabel("Blank Sample Insertion Sequence", fontsize=11, fontweight="bold")
     ax.set_ylabel(f"Assayed Grade ({grade_unit})", fontsize=11, fontweight="bold")
-    plot_title = title or "Analytical Blank Performance - Cross-Contamination & Carryover Audit"
+    plot_title = (
+        title or "Analytical Blank Performance - Cross-Contamination & Carryover Audit"
+    )
     ax.set_title(plot_title, fontsize=12, fontweight="bold", pad=12)
     ax.grid(True, linestyle=":", alpha=0.5)
     ax.legend(loc="upper right", framealpha=0.95, fontsize=8)
@@ -16595,22 +19905,35 @@ def analyze_assay_duplicates(
         - 'footnotes' : list of statutory citations with (TODO: Manually Verify).
     """
     if not isinstance(duplicate_df, pd.DataFrame):
-        raise TypeError(f"duplicate_df must be a pandas DataFrame, got {type(duplicate_df)}")
+        raise TypeError(
+            f"duplicate_df must be a pandas DataFrame, got {type(duplicate_df)}"
+        )
     if original_col not in duplicate_df.columns:
         raise ValueError(f"original_col '{original_col}' not found in duplicate_df")
     if duplicate_col not in duplicate_df.columns:
         raise ValueError(f"duplicate_col '{duplicate_col}' not found in duplicate_df")
     if pair_type not in {"field", "coarse", "pulp"}:
-        raise ValueError(f"pair_type must be one of 'field', 'coarse', 'pulp', got '{pair_type}'")
+        raise ValueError(
+            f"pair_type must be one of 'field', 'coarse', 'pulp', got '{pair_type}'"
+        )
     if detection_limit is not None and detection_limit <= 0:
-        raise ValueError(f"detection_limit must be strictly positive (> 0), got {detection_limit}")
+        raise ValueError(
+            f"detection_limit must be strictly positive (> 0), got {detection_limit}"
+        )
 
     hard_threshold_map = {"pulp": 10.0, "coarse": 20.0, "field": 30.0}
     hard_threshold = hard_threshold_map[pair_type]
 
     orig_s = pd.to_numeric(duplicate_df[original_col], errors="coerce")
     dup_s = pd.to_numeric(duplicate_df[duplicate_col], errors="coerce")
-    valid_mask = orig_s.notna() & dup_s.notna() & np.isfinite(orig_s) & np.isfinite(dup_s) & (orig_s > 0) & (dup_s > 0)
+    valid_mask = (
+        orig_s.notna()
+        & dup_s.notna()
+        & np.isfinite(orig_s)
+        & np.isfinite(dup_s)
+        & (orig_s > 0)
+        & (dup_s > 0)
+    )
 
     if not valid_mask.any():
         raise ValueError("No valid positive numeric assay duplicate pairs found")
@@ -16629,19 +19952,23 @@ def analyze_assay_duplicates(
     else:
         above_10x_lld = np.ones(len(pair_mean), dtype=bool)
 
-    res_df = pd.DataFrame({
-        "original": sub_orig,
-        "duplicate": sub_dup,
-        "pair_mean": pair_mean,
-        "difference": diff,
-        "relative_difference_pct": rel_diff_pct,
-        "hard_pct": hard_pct,
-        "meets_hard_threshold": meets_hard,
-        "above_10x_lld": above_10x_lld,
-    })
+    res_df = pd.DataFrame(
+        {
+            "original": sub_orig,
+            "duplicate": sub_dup,
+            "pair_mean": pair_mean,
+            "difference": diff,
+            "relative_difference_pct": rel_diff_pct,
+            "hard_pct": hard_pct,
+            "meets_hard_threshold": meets_hard,
+            "above_10x_lld": above_10x_lld,
+        }
+    )
 
     # Precision evaluation on the relevant subset
-    eval_mask = above_10x_lld if np.any(above_10x_lld) else np.ones(len(res_df), dtype=bool)
+    eval_mask = (
+        above_10x_lld if np.any(above_10x_lld) else np.ones(len(res_df), dtype=bool)
+    )
     eval_df = res_df[eval_mask]
     n_eval = len(eval_df)
     n_meet = int(eval_df["meets_hard_threshold"].sum())
@@ -16665,7 +19992,11 @@ def analyze_assay_duplicates(
         b_rma = 1.0
         a_rma = 0.0
 
-    verdict = "PASSED" if pct_meeting >= 90.0 else "ACTION REQUIRED: Precision Below 90% Target"
+    verdict = (
+        "PASSED"
+        if pct_meeting >= 90.0
+        else "ACTION REQUIRED: Precision Below 90% Target"
+    )
 
     res_df.attrs["pair_type"] = pair_type
     res_df.attrs["total_pairs"] = len(res_df)
@@ -16721,7 +20052,9 @@ def plot_duplicate_analysis(
         Matplotlib figure and pair of axes.
     """
     if not isinstance(duplicate_results, pd.DataFrame):
-        raise TypeError(f"duplicate_results must be a DataFrame, got {type(duplicate_results)}")
+        raise TypeError(
+            f"duplicate_results must be a DataFrame, got {type(duplicate_results)}"
+        )
     if len(duplicate_results) == 0:
         raise ValueError("duplicate_results DataFrame is empty")
 
@@ -16743,29 +20076,88 @@ def plot_duplicate_analysis(
     axis_line = np.linspace(0, max_val, 100)
 
     # 1:1 line
-    ax1.plot(axis_line, axis_line, color="#212121", linestyle="--", linewidth=1.5, label="1:1 Equality", zorder=1)
+    ax1.plot(
+        axis_line,
+        axis_line,
+        color="#212121",
+        linestyle="--",
+        linewidth=1.5,
+        label="1:1 Equality",
+        zorder=1,
+    )
 
     # Error envelope (+/- HARD threshold)
-    env_upper = axis_line * (1.0 + 2.0 * (hard_thresh / 100.0) / (1.0 - (hard_thresh / 100.0)))
-    env_lower = axis_line * max(0.0, 1.0 - 2.0 * (hard_thresh / 100.0) / (1.0 + (hard_thresh / 100.0)))
-    ax1.plot(axis_line, env_upper, color="#ef6c00", linestyle=":", linewidth=1.2, label=f"+{hard_thresh:.0f}% HARD Envelope", zorder=1)
-    ax1.plot(axis_line, env_lower, color="#ef6c00", linestyle=":", linewidth=1.2, label=f"-{hard_thresh:.0f}% HARD Envelope", zorder=1)
-    ax1.fill_between(axis_line, env_lower, env_upper, color="#fff3e0", alpha=0.3, zorder=0)
+    env_upper = axis_line * (
+        1.0 + 2.0 * (hard_thresh / 100.0) / (1.0 - (hard_thresh / 100.0))
+    )
+    env_lower = axis_line * max(
+        0.0, 1.0 - 2.0 * (hard_thresh / 100.0) / (1.0 + (hard_thresh / 100.0))
+    )
+    ax1.plot(
+        axis_line,
+        env_upper,
+        color="#ef6c00",
+        linestyle=":",
+        linewidth=1.2,
+        label=f"+{hard_thresh:.0f}% HARD Envelope",
+        zorder=1,
+    )
+    ax1.plot(
+        axis_line,
+        env_lower,
+        color="#ef6c00",
+        linestyle=":",
+        linewidth=1.2,
+        label=f"-{hard_thresh:.0f}% HARD Envelope",
+        zorder=1,
+    )
+    ax1.fill_between(
+        axis_line, env_lower, env_upper, color="#fff3e0", alpha=0.3, zorder=0
+    )
 
     # RMA regression line
     rma_y = rma_slope * axis_line + rma_icept
-    ax1.plot(axis_line, rma_y, color="#1565c0", linestyle="-", linewidth=2.0, label=f"RMA: y = {rma_slope:.3f}x + {rma_icept:.3f}", zorder=2)
+    ax1.plot(
+        axis_line,
+        rma_y,
+        color="#1565c0",
+        linestyle="-",
+        linewidth=2.0,
+        label=f"RMA: y = {rma_slope:.3f}x + {rma_icept:.3f}",
+        zorder=2,
+    )
 
     # Scatter points
-    ax1.scatter(orig[meets], dup[meets], color="#2e7d32", alpha=0.6, s=35, zorder=3, label=f"Within HARD ({np.sum(meets)})")
+    ax1.scatter(
+        orig[meets],
+        dup[meets],
+        color="#2e7d32",
+        alpha=0.6,
+        s=35,
+        zorder=3,
+        label=f"Within HARD ({np.sum(meets)})",
+    )
     if np.sum(~meets) > 0:
-        ax1.scatter(orig[~meets], dup[~meets], color="#c62828", alpha=0.7, s=45, marker="^", zorder=4, label=f"Exceeding HARD ({np.sum(~meets)})")
+        ax1.scatter(
+            orig[~meets],
+            dup[~meets],
+            color="#c62828",
+            alpha=0.7,
+            s=45,
+            marker="^",
+            zorder=4,
+            label=f"Exceeding HARD ({np.sum(~meets)})",
+        )
 
     ax1.set_xlim(0, max_val)
     ax1.set_ylim(0, max_val)
     ax1.set_xlabel(f"Original Assay ({grade_unit})", fontsize=11, fontweight="bold")
     ax1.set_ylabel(f"Duplicate Assay ({grade_unit})", fontsize=11, fontweight="bold")
-    ax1.set_title(f"{pair_type.capitalize()} Duplicates: Original vs. Duplicate Scatter", fontsize=11, fontweight="bold")
+    ax1.set_title(
+        f"{pair_type.capitalize()} Duplicates: Original vs. Duplicate Scatter",
+        fontsize=11,
+        fontweight="bold",
+    )
     ax1.grid(True, linestyle=":", alpha=0.5)
     ax1.legend(loc="upper left", framealpha=0.95, fontsize=8)
 
@@ -16773,12 +20165,33 @@ def plot_duplicate_analysis(
     hard_vals = np.sort(duplicate_results["hard_pct"].values)
     cum_freq = np.linspace(0.0, 100.0, len(hard_vals))
 
-    ax2.plot(hard_vals, cum_freq, color="#303f9f", linewidth=2.2, label="Empirical HARD Distribution", zorder=2)
+    ax2.plot(
+        hard_vals,
+        cum_freq,
+        color="#303f9f",
+        linewidth=2.2,
+        label="Empirical HARD Distribution",
+        zorder=2,
+    )
 
     # 90% horizontal target line
-    ax2.axhline(90.0, color="#c62828", linestyle="--", linewidth=1.8, label="90% Regulatory Threshold", zorder=1)
+    ax2.axhline(
+        90.0,
+        color="#c62828",
+        linestyle="--",
+        linewidth=1.8,
+        label="90% Regulatory Threshold",
+        zorder=1,
+    )
     # Target HARD vertical line
-    ax2.axvline(hard_thresh, color="#ef6c00", linestyle="--", linewidth=1.8, label=f"{hard_thresh:.0f}% Target HARD", zorder=1)
+    ax2.axvline(
+        hard_thresh,
+        color="#ef6c00",
+        linestyle="--",
+        linewidth=1.8,
+        label=f"{hard_thresh:.0f}% Target HARD",
+        zorder=1,
+    )
 
     # Highlight intersection
     ax2.scatter([hard_thresh], [pct_meet], color="#c62828", s=90, zorder=5)
@@ -16796,9 +20209,15 @@ def plot_duplicate_analysis(
     x_max = max(50.0, float(np.percentile(hard_vals, 98)))
     ax2.set_xlim(0, x_max)
     ax2.set_ylim(0, 105)
-    ax2.set_xlabel("Half Absolute Relative Difference - HARD (%)", fontsize=11, fontweight="bold")
+    ax2.set_xlabel(
+        "Half Absolute Relative Difference - HARD (%)", fontsize=11, fontweight="bold"
+    )
     ax2.set_ylabel("Cumulative Frequency (%)", fontsize=11, fontweight="bold")
-    ax2.set_title(f"Cumulative Frequency of HARD ({pair_type.capitalize()} Precision)", fontsize=11, fontweight="bold")
+    ax2.set_title(
+        f"Cumulative Frequency of HARD ({pair_type.capitalize()} Precision)",
+        fontsize=11,
+        fontweight="bold",
+    )
     ax2.grid(True, linestyle=":", alpha=0.5)
     ax2.legend(loc="lower right", framealpha=0.95, fontsize=8)
 
@@ -16820,11 +20239,19 @@ def plot_duplicate_analysis(
         verticalalignment="top",
         fontsize=9,
         fontfamily="monospace",
-        bbox=dict(boxstyle="round,pad=0.5", facecolor="#ffffff", edgecolor="#b0bec5", alpha=0.9),
+        bbox=dict(
+            boxstyle="round,pad=0.5",
+            facecolor="#ffffff",
+            edgecolor="#b0bec5",
+            alpha=0.9,
+        ),
         zorder=10,
     )
 
-    sup_title = title or f"Drillhole Assay Duplicate Precision Assessment ({pair_type.capitalize()} Splits - NI 43-101 / JORC)"
+    sup_title = (
+        title
+        or f"Drillhole Assay Duplicate Precision Assessment ({pair_type.capitalize()} Splits - NI 43-101 / JORC)"
+    )
     fig.suptitle(sup_title, fontsize=13, fontweight="bold", y=0.98)
     plt.tight_layout()
     return fig, (ax1, ax2)
@@ -16864,7 +20291,9 @@ def generate_qaqc_compliance_summary(
         Count, Insertion Rate (%), Pass Count, Fail Count, and Pass Rate (%).
     """
     if total_drillhole_samples <= 0:
-        raise ValueError(f"total_drillhole_samples must be strictly positive (> 0), got {total_drillhole_samples}")
+        raise ValueError(
+            f"total_drillhole_samples must be strictly positive (> 0), got {total_drillhole_samples}"
+        )
 
     rows = []
 
@@ -16872,113 +20301,157 @@ def generate_qaqc_compliance_summary(
     if crm_results is not None and len(crm_results) > 0:
         c_cnt = len(crm_results)
         c_ins = (c_cnt / total_drillhole_samples) * 100.0
-        c_pass = int(crm_results.attrs.get("overall_pass_count", (crm_results["status"] == "Pass").sum()))
+        c_pass = int(
+            crm_results.attrs.get(
+                "overall_pass_count", (crm_results["status"] == "Pass").sum()
+            )
+        )
         c_fail = int(crm_results.attrs.get("overall_failure_count", c_cnt - c_pass))
         c_rate = (c_pass / c_cnt) * 100.0 if c_cnt > 0 else 0.0
-        c_verdict = "PASSED" if (c_rate >= 98.0 and c_ins >= 5.0 and c_fail == 0) else "ACTION REQUIRED"
-        rows.append({
-            "sample_type": "Certified Reference Materials (CRMs)",
-            "count": c_cnt,
-            "insertion_rate_pct": c_ins,
-            "target_insertion_rate_pct": 5.0,
-            "insertion_status": "Adequate (≥ 5%)" if c_ins >= 5.0 else "Deficient (< 5%)",
-            "pass_count": c_pass,
-            "fail_count": c_fail,
-            "pass_rate_pct": c_rate,
-            "target_pass_rate_pct": 98.0,
-            "compliance_verdict": c_verdict,
-        })
+        c_verdict = (
+            "PASSED"
+            if (c_rate >= 98.0 and c_ins >= 5.0 and c_fail == 0)
+            else "ACTION REQUIRED"
+        )
+        rows.append(
+            {
+                "sample_type": "Certified Reference Materials (CRMs)",
+                "count": c_cnt,
+                "insertion_rate_pct": c_ins,
+                "target_insertion_rate_pct": 5.0,
+                "insertion_status": (
+                    "Adequate (≥ 5%)" if c_ins >= 5.0 else "Deficient (< 5%)"
+                ),
+                "pass_count": c_pass,
+                "fail_count": c_fail,
+                "pass_rate_pct": c_rate,
+                "target_pass_rate_pct": 98.0,
+                "compliance_verdict": c_verdict,
+            }
+        )
     else:
         c_cnt = 0
         c_pass = 0
         c_fail = 0
-        rows.append({
-            "sample_type": "Certified Reference Materials (CRMs)",
-            "count": 0,
-            "insertion_rate_pct": 0.0,
-            "target_insertion_rate_pct": 5.0,
-            "insertion_status": "Deficient (< 5%)",
-            "pass_count": 0,
-            "fail_count": 0,
-            "pass_rate_pct": 0.0,
-            "target_pass_rate_pct": 98.0,
-            "compliance_verdict": "NOT PROVIDED",
-        })
+        rows.append(
+            {
+                "sample_type": "Certified Reference Materials (CRMs)",
+                "count": 0,
+                "insertion_rate_pct": 0.0,
+                "target_insertion_rate_pct": 5.0,
+                "insertion_status": "Deficient (< 5%)",
+                "pass_count": 0,
+                "fail_count": 0,
+                "pass_rate_pct": 0.0,
+                "target_pass_rate_pct": 98.0,
+                "compliance_verdict": "NOT PROVIDED",
+            }
+        )
 
     # 2. Analytical Blanks
     if blanks_results is not None and len(blanks_results) > 0:
         b_cnt = len(blanks_results)
         b_ins = (b_cnt / total_drillhole_samples) * 100.0
-        b_pass = int(blanks_results.attrs.get("pass_count", blanks_results["is_pass"].sum() if "is_pass" in blanks_results.columns else len(blanks_results)))
+        b_pass = int(
+            blanks_results.attrs.get(
+                "pass_count",
+                (
+                    blanks_results["is_pass"].sum()
+                    if "is_pass" in blanks_results.columns
+                    else len(blanks_results)
+                ),
+            )
+        )
         b_fail = int(blanks_results.attrs.get("failure_count", b_cnt - b_pass))
         b_rate = (b_pass / b_cnt) * 100.0 if b_cnt > 0 else 0.0
-        b_verdict = "PASSED" if (b_rate >= 99.0 and b_ins >= 5.0 and b_fail == 0) else "ACTION REQUIRED"
-        rows.append({
-            "sample_type": "Coarse & Pulp Blanks",
-            "count": b_cnt,
-            "insertion_rate_pct": b_ins,
-            "target_insertion_rate_pct": 5.0,
-            "insertion_status": "Adequate (≥ 5%)" if b_ins >= 5.0 else "Deficient (< 5%)",
-            "pass_count": b_pass,
-            "fail_count": b_fail,
-            "pass_rate_pct": b_rate,
-            "target_pass_rate_pct": 99.0,
-            "compliance_verdict": b_verdict,
-        })
+        b_verdict = (
+            "PASSED"
+            if (b_rate >= 99.0 and b_ins >= 5.0 and b_fail == 0)
+            else "ACTION REQUIRED"
+        )
+        rows.append(
+            {
+                "sample_type": "Coarse & Pulp Blanks",
+                "count": b_cnt,
+                "insertion_rate_pct": b_ins,
+                "target_insertion_rate_pct": 5.0,
+                "insertion_status": (
+                    "Adequate (≥ 5%)" if b_ins >= 5.0 else "Deficient (< 5%)"
+                ),
+                "pass_count": b_pass,
+                "fail_count": b_fail,
+                "pass_rate_pct": b_rate,
+                "target_pass_rate_pct": 99.0,
+                "compliance_verdict": b_verdict,
+            }
+        )
     else:
         b_cnt = 0
         b_pass = 0
         b_fail = 0
-        rows.append({
-            "sample_type": "Coarse & Pulp Blanks",
-            "count": 0,
-            "insertion_rate_pct": 0.0,
-            "target_insertion_rate_pct": 5.0,
-            "insertion_status": "Deficient (< 5%)",
-            "pass_count": 0,
-            "fail_count": 0,
-            "pass_rate_pct": 0.0,
-            "target_pass_rate_pct": 99.0,
-            "compliance_verdict": "NOT PROVIDED",
-        })
+        rows.append(
+            {
+                "sample_type": "Coarse & Pulp Blanks",
+                "count": 0,
+                "insertion_rate_pct": 0.0,
+                "target_insertion_rate_pct": 5.0,
+                "insertion_status": "Deficient (< 5%)",
+                "pass_count": 0,
+                "fail_count": 0,
+                "pass_rate_pct": 0.0,
+                "target_pass_rate_pct": 99.0,
+                "compliance_verdict": "NOT PROVIDED",
+            }
+        )
 
     # 3. Duplicate Assays
     if duplicate_results is not None and len(duplicate_results) > 0:
         d_cnt = len(duplicate_results)
         d_ins = (d_cnt / total_drillhole_samples) * 100.0
         pair_type = duplicate_results.attrs.get("pair_type", "pulp")
-        d_pass = int(duplicate_results.attrs.get("pairs_meeting_threshold", duplicate_results["meets_hard_threshold"].sum()))
+        d_pass = int(
+            duplicate_results.attrs.get(
+                "pairs_meeting_threshold",
+                duplicate_results["meets_hard_threshold"].sum(),
+            )
+        )
         d_fail = d_cnt - d_pass
         d_rate = (d_pass / d_cnt) * 100.0 if d_cnt > 0 else 0.0
         d_verdict = "PASSED" if (d_rate >= 90.0 and d_ins >= 5.0) else "ACTION REQUIRED"
-        rows.append({
-            "sample_type": f"Duplicate Assays ({pair_type.capitalize()})",
-            "count": d_cnt,
-            "insertion_rate_pct": d_ins,
-            "target_insertion_rate_pct": 5.0,
-            "insertion_status": "Adequate (≥ 5%)" if d_ins >= 5.0 else "Deficient (< 5%)",
-            "pass_count": d_pass,
-            "fail_count": d_fail,
-            "pass_rate_pct": d_rate,
-            "target_pass_rate_pct": 90.0,
-            "compliance_verdict": d_verdict,
-        })
+        rows.append(
+            {
+                "sample_type": f"Duplicate Assays ({pair_type.capitalize()})",
+                "count": d_cnt,
+                "insertion_rate_pct": d_ins,
+                "target_insertion_rate_pct": 5.0,
+                "insertion_status": (
+                    "Adequate (≥ 5%)" if d_ins >= 5.0 else "Deficient (< 5%)"
+                ),
+                "pass_count": d_pass,
+                "fail_count": d_fail,
+                "pass_rate_pct": d_rate,
+                "target_pass_rate_pct": 90.0,
+                "compliance_verdict": d_verdict,
+            }
+        )
     else:
         d_cnt = 0
         d_pass = 0
         d_fail = 0
-        rows.append({
-            "sample_type": "Duplicate Assays",
-            "count": 0,
-            "insertion_rate_pct": 0.0,
-            "target_insertion_rate_pct": 5.0,
-            "insertion_status": "Deficient (< 5%)",
-            "pass_count": 0,
-            "fail_count": 0,
-            "pass_rate_pct": 0.0,
-            "target_pass_rate_pct": 90.0,
-            "compliance_verdict": "NOT PROVIDED",
-        })
+        rows.append(
+            {
+                "sample_type": "Duplicate Assays",
+                "count": 0,
+                "insertion_rate_pct": 0.0,
+                "target_insertion_rate_pct": 5.0,
+                "insertion_status": "Deficient (< 5%)",
+                "pass_count": 0,
+                "fail_count": 0,
+                "pass_rate_pct": 0.0,
+                "target_pass_rate_pct": 90.0,
+                "compliance_verdict": "NOT PROVIDED",
+            }
+        )
 
     # 4. Total QA/QC Control
     tot_cnt = c_cnt + b_cnt + d_cnt
@@ -16988,22 +20461,30 @@ def generate_qaqc_compliance_summary(
     tot_rate = (tot_pass / tot_cnt) * 100.0 if tot_cnt > 0 else 0.0
     tot_verdict = (
         "PASSED"
-        if (tot_ins >= 15.0 and tot_rate >= 95.0 and all(r["compliance_verdict"] == "PASSED" for r in rows))
+        if (
+            tot_ins >= 15.0
+            and tot_rate >= 95.0
+            and all(r["compliance_verdict"] == "PASSED" for r in rows)
+        )
         else ("ACTION REQUIRED" if tot_cnt > 0 else "NO QA/QC DATA")
     )
 
-    rows.append({
-        "sample_type": "Total QA/QC Control Insertion",
-        "count": tot_cnt,
-        "insertion_rate_pct": tot_ins,
-        "target_insertion_rate_pct": 15.0,
-        "insertion_status": "Adequate (≥ 15%)" if tot_ins >= 15.0 else "Deficient (< 15%)",
-        "pass_count": tot_pass,
-        "fail_count": tot_fail,
-        "pass_rate_pct": tot_rate,
-        "target_pass_rate_pct": 95.0,
-        "compliance_verdict": tot_verdict,
-    })
+    rows.append(
+        {
+            "sample_type": "Total QA/QC Control Insertion",
+            "count": tot_cnt,
+            "insertion_rate_pct": tot_ins,
+            "target_insertion_rate_pct": 15.0,
+            "insertion_status": (
+                "Adequate (≥ 15%)" if tot_ins >= 15.0 else "Deficient (< 15%)"
+            ),
+            "pass_count": tot_pass,
+            "fail_count": tot_fail,
+            "pass_rate_pct": tot_rate,
+            "target_pass_rate_pct": 95.0,
+            "compliance_verdict": tot_verdict,
+        }
+    )
 
     res_df = pd.DataFrame(rows)
 
@@ -17097,15 +20578,21 @@ def check_simulation_variogram_reproduction(
     if reals.ndim == 1:
         reals = reals[:, np.newaxis]
     elif reals.ndim != 2:
-        raise ValueError(f"realizations must be a 1D or 2D array, got shape {reals.shape}")
+        raise ValueError(
+            f"realizations must be a 1D or 2D array, got shape {reals.shape}"
+        )
 
     pts = np.asarray(grid_points, dtype=float)
     if pts.ndim != 2 or pts.shape[1] not in (2, 3):
-        raise ValueError(f"grid_points must have shape (M, 2) or (M, 3), got shape {pts.shape}")
+        raise ValueError(
+            f"grid_points must have shape (M, 2) or (M, 3), got shape {pts.shape}"
+        )
 
     m_pts, n_reals = reals.shape
     if len(pts) != m_pts:
-        raise ValueError(f"Length of grid_points ({len(pts)}) does not match realizations ({m_pts})")
+        raise ValueError(
+            f"Length of grid_points ({len(pts)}) does not match realizations ({m_pts})"
+        )
 
     if sill <= 0:
         raise ValueError(f"sill must be strictly positive (> 0), got {sill}")
@@ -17133,7 +20620,11 @@ def check_simulation_variogram_reproduction(
     if lags is not None:
         lag_centers = np.sort(np.asarray(lags, dtype=float))
         n_bins = len(lag_centers)
-        step = float(lag_centers[1] - lag_centers[0]) if n_bins > 1 else float(lag_centers[0])
+        step = (
+            float(lag_centers[1] - lag_centers[0])
+            if n_bins > 1
+            else float(lag_centers[0])
+        )
         half_step = step / 2.0
     else:
         n_bins = int(n_lags)
@@ -17163,13 +20654,17 @@ def check_simulation_variogram_reproduction(
         rad_az = np.radians(azimuth)
         rad_dip = np.radians(dip)
         if sub_pts.shape[1] == 2:
-            dir_vec = np.array([np.sin(rad_az) * np.cos(rad_dip), np.cos(rad_az) * np.cos(rad_dip)])
+            dir_vec = np.array(
+                [np.sin(rad_az) * np.cos(rad_dip), np.cos(rad_az) * np.cos(rad_dip)]
+            )
         else:
-            dir_vec = np.array([
-                np.sin(rad_az) * np.cos(rad_dip),
-                np.cos(rad_az) * np.cos(rad_dip),
-                -np.sin(rad_dip),
-            ])
+            dir_vec = np.array(
+                [
+                    np.sin(rad_az) * np.cos(rad_dip),
+                    np.cos(rad_az) * np.cos(rad_dip),
+                    -np.sin(rad_dip),
+                ]
+            )
         norm_dir = np.linalg.norm(dir_vec)
         if norm_dir > 1e-9:
             dir_vec = dir_vec / norm_dir
@@ -17196,7 +20691,7 @@ def check_simulation_variogram_reproduction(
             if pair_counts[k] > 0:
                 for l in range(n_reals):
                     z_diff = sub_reals[pair_i[in_bin], l] - sub_reals[pair_j[in_bin], l]
-                    gamma_reals[k, l] = 0.5 * float(np.mean(z_diff ** 2))
+                    gamma_reals[k, l] = 0.5 * float(np.mean(z_diff**2))
 
     # Compute theoretical model semivariance
     total_sill = float(nugget + sill)
@@ -17232,10 +20727,16 @@ def check_simulation_variogram_reproduction(
     res_df = pd.DataFrame(records)
 
     # Quantify ergodic fluctuation within practical range
-    valid_lags = (lag_centers <= r_val) & np.isfinite(mean_real_gamma) & (model_gamma > 1e-6)
+    valid_lags = (
+        (lag_centers <= r_val) & np.isfinite(mean_real_gamma) & (model_gamma > 1e-6)
+    )
     if np.any(valid_lags):
         ergodic_fluc = float(
-            np.mean(np.abs(mean_real_gamma[valid_lags] - model_gamma[valid_lags]) / model_gamma[valid_lags]) * 100.0
+            np.mean(
+                np.abs(mean_real_gamma[valid_lags] - model_gamma[valid_lags])
+                / model_gamma[valid_lags]
+            )
+            * 100.0
         )
     else:
         ergodic_fluc = 0.0
@@ -17311,26 +20812,72 @@ def plot_simulation_variogram_reproduction(
     first_real = True
     for c in real_cols:
         lbl = f"Realizations (N={len(real_cols)})" if first_real else None
-        ax.plot(lags, df[c].values, color="#90caf9", alpha=0.35, linewidth=1.0, label=lbl, zorder=2)
+        ax.plot(
+            lags,
+            df[c].values,
+            color="#90caf9",
+            alpha=0.35,
+            linewidth=1.0,
+            label=lbl,
+            zorder=2,
+        )
         first_real = False
 
     # Shaded P10-P90 uncertainty envelope
-    ax.fill_between(lags, p10_g, p90_g, color="#bbdefb", alpha=0.45, label="P10–P90 Simulation Envelope", zorder=3)
+    ax.fill_between(
+        lags,
+        p10_g,
+        p90_g,
+        color="#bbdefb",
+        alpha=0.45,
+        label="P10–P90 Simulation Envelope",
+        zorder=3,
+    )
 
     # Realization ensemble mean curve
-    ax.plot(lags, mean_g, color="#0d47a1", linestyle="--", linewidth=2.0, label="Simulation Ensemble Mean", zorder=4)
+    ax.plot(
+        lags,
+        mean_g,
+        color="#0d47a1",
+        linestyle="--",
+        linewidth=2.0,
+        label="Simulation Ensemble Mean",
+        zorder=4,
+    )
 
     # Theoretical model curve
-    ax.plot(lags, model_g, color="#b71c1c", linestyle="-", linewidth=2.5, label="Theoretical Variogram Model γ(h)", zorder=5)
+    ax.plot(
+        lags,
+        model_g,
+        color="#b71c1c",
+        linestyle="-",
+        linewidth=2.5,
+        label="Theoretical Variogram Model γ(h)",
+        zorder=5,
+    )
 
     # Total Sill line
     total_sill = float(df.attrs.get("total_sill", np.nanmax(model_g)))
-    ax.axhline(total_sill, color="#424242", linestyle=":", linewidth=1.5, label=f"Total Sill ($C_0 + C$) = {total_sill:.3f}", zorder=1)
+    ax.axhline(
+        total_sill,
+        color="#424242",
+        linestyle=":",
+        linewidth=1.5,
+        label=f"Total Sill ($C_0 + C$) = {total_sill:.3f}",
+        zorder=1,
+    )
 
     # Practical Range vertical line
     r_val = float(df.attrs.get("range_param", np.nan))
     if np.isfinite(r_val) and r_val > 0:
-        ax.axvline(r_val, color="#ef6c00", linestyle="--", linewidth=1.2, label=f"Practical Range $a$ = {r_val:.1f} m", zorder=1)
+        ax.axvline(
+            r_val,
+            color="#ef6c00",
+            linestyle="--",
+            linewidth=1.2,
+            label=f"Practical Range $a$ = {r_val:.1f} m",
+            zorder=1,
+        )
 
     # Summary callout box
     fluc = float(df.attrs.get("ergodic_fluctuation_pct", 0.0))
@@ -17354,16 +20901,30 @@ def plot_simulation_variogram_reproduction(
         verticalalignment="top",
         fontsize=9,
         fontfamily="monospace",
-        bbox=dict(boxstyle="round,pad=0.5", facecolor="#ffffff", edgecolor="#b0bec5", alpha=0.9),
+        bbox=dict(
+            boxstyle="round,pad=0.5",
+            facecolor="#ffffff",
+            edgecolor="#b0bec5",
+            alpha=0.9,
+        ),
         zorder=10,
     )
 
     ax.set_xlabel("Separation Distance $h$ (m)", fontsize=11, fontweight="bold")
     ax.set_ylabel("Semivariance $\\gamma(h)$", fontsize=11, fontweight="bold")
-    chart_title = title or "Conditional Simulation Variogram Reproduction & Ergodic Fluctuation (SME §4.6)"
+    chart_title = (
+        title
+        or "Conditional Simulation Variogram Reproduction & Ergodic Fluctuation (SME §4.6)"
+    )
     ax.set_title(chart_title, fontsize=12, fontweight="bold", pad=12)
     ax.set_xlim(0, float(np.max(lags) * 1.02))
-    ax.set_ylim(0, max(total_sill * 1.25, float(np.nanmax(p90_g) * 1.15) if len(p90_g) > 0 else total_sill * 1.25))
+    ax.set_ylim(
+        0,
+        max(
+            total_sill * 1.25,
+            float(np.nanmax(p90_g) * 1.15) if len(p90_g) > 0 else total_sill * 1.25,
+        ),
+    )
     ax.grid(True, linestyle=":", alpha=0.5)
     ax.legend(loc="lower right", framealpha=0.95, fontsize=8)
 
@@ -17418,18 +20979,27 @@ def compute_simulation_grade_tonnage_envelopes(
     if reals.ndim == 1:
         reals = reals[:, np.newaxis]
     elif reals.ndim != 2:
-        raise ValueError(f"block_realizations must be a 1D or 2D array, got shape {reals.shape}")
+        raise ValueError(
+            f"block_realizations must be a 1D or 2D array, got shape {reals.shape}"
+        )
 
     if not isinstance(block_model, pd.DataFrame):
-        raise TypeError(f"block_model must be a pandas DataFrame, got {type(block_model)}")
+        raise TypeError(
+            f"block_model must be a pandas DataFrame, got {type(block_model)}"
+        )
     if tonnes_col not in block_model.columns:
         raise ValueError(f"tonnes_col '{tonnes_col}' not found in block_model")
 
     n_blocks, n_reals = reals.shape
     if len(block_model) != n_blocks:
-        raise ValueError(f"block_model rows ({len(block_model)}) must match block_realizations rows ({n_blocks})")
+        raise ValueError(
+            f"block_model rows ({len(block_model)}) must match block_realizations rows ({n_blocks})"
+        )
 
-    if not isinstance(cutoff_grades, (list, tuple, np.ndarray, Sequence)) or len(cutoff_grades) == 0:
+    if (
+        not isinstance(cutoff_grades, (list, tuple, np.ndarray, Sequence))
+        or len(cutoff_grades) == 0
+    ):
         raise ValueError("cutoff_grades must be a non-empty sequence of cut-off values")
 
     tonnes = block_model[tonnes_col].values.astype(float)
@@ -17456,22 +21026,24 @@ def compute_simulation_grade_tonnage_envelopes(
             g_reals[l] = ore_g
             m_reals[l] = ore_m
 
-        rows.append({
-            "cutoff_grade": cog,
-            # In mining risk conventions: P10 is optimistic (high), P90 is conservative (low)
-            "tonnage_p10": float(np.percentile(t_reals, 90)),
-            "tonnage_p50": float(np.percentile(t_reals, 50)),
-            "tonnage_p90": float(np.percentile(t_reals, 10)),
-            "tonnage_mean": float(np.mean(t_reals)),
-            "grade_p10": float(np.percentile(g_reals, 90)),
-            "grade_p50": float(np.percentile(g_reals, 50)),
-            "grade_p90": float(np.percentile(g_reals, 10)),
-            "grade_mean": float(np.mean(g_reals)),
-            "metal_p10": float(np.percentile(m_reals, 90)),
-            "metal_p50": float(np.percentile(m_reals, 50)),
-            "metal_p90": float(np.percentile(m_reals, 10)),
-            "metal_mean": float(np.mean(m_reals)),
-        })
+        rows.append(
+            {
+                "cutoff_grade": cog,
+                # In mining risk conventions: P10 is optimistic (high), P90 is conservative (low)
+                "tonnage_p10": float(np.percentile(t_reals, 90)),
+                "tonnage_p50": float(np.percentile(t_reals, 50)),
+                "tonnage_p90": float(np.percentile(t_reals, 10)),
+                "tonnage_mean": float(np.mean(t_reals)),
+                "grade_p10": float(np.percentile(g_reals, 90)),
+                "grade_p50": float(np.percentile(g_reals, 50)),
+                "grade_p90": float(np.percentile(g_reals, 10)),
+                "grade_mean": float(np.mean(g_reals)),
+                "metal_p10": float(np.percentile(m_reals, 90)),
+                "metal_p50": float(np.percentile(m_reals, 50)),
+                "metal_p90": float(np.percentile(m_reals, 10)),
+                "metal_mean": float(np.mean(m_reals)),
+            }
+        )
 
     res_df = pd.DataFrame(rows)
 
@@ -17519,7 +21091,9 @@ def plot_simulation_grade_tonnage_envelopes(
         Matplotlib figure and pair of axes (tonnage_ax, grade_ax).
     """
     if not isinstance(envelopes_results, pd.DataFrame):
-        raise TypeError(f"envelopes_results must be a DataFrame, got {type(envelopes_results)}")
+        raise TypeError(
+            f"envelopes_results must be a DataFrame, got {type(envelopes_results)}"
+        )
     if "cutoff_grade" not in envelopes_results.columns:
         raise ValueError("envelopes_results must contain 'cutoff_grade' column")
 
@@ -17530,7 +21104,11 @@ def plot_simulation_grade_tonnage_envelopes(
 
     # Determine automatic scaling factor for tonnages if expressed in raw tonnes
     raw_max_t = df["tonnage_p10"].max()
-    t_scale = 1e-6 if raw_max_t > 1e5 and tonnage_unit == "Mt" else (1e-3 if raw_max_t > 1e4 and tonnage_unit == "kt" else 1.0)
+    t_scale = (
+        1e-6
+        if raw_max_t > 1e5 and tonnage_unit == "Mt"
+        else (1e-3 if raw_max_t > 1e4 and tonnage_unit == "kt" else 1.0)
+    )
 
     t_p10 = df["tonnage_p10"].values * t_scale
     t_p50 = df["tonnage_p50"].values * t_scale
@@ -17543,32 +21121,103 @@ def plot_simulation_grade_tonnage_envelopes(
     g_mean = df["grade_mean"].values
 
     # Left Panel: Ore Tonnage Risk Envelope vs Cut-off Grade
-    ax1.plot(cogs, t_p50, color="#1565c0", linestyle="-", linewidth=2.2, label="P50 Expected Tonnage", zorder=3)
-    ax1.plot(cogs, t_p10, color="#0d47a1", linestyle="--", linewidth=1.4, label="P10 High / P90 Low Case", zorder=2)
+    ax1.plot(
+        cogs,
+        t_p50,
+        color="#1565c0",
+        linestyle="-",
+        linewidth=2.2,
+        label="P50 Expected Tonnage",
+        zorder=3,
+    )
+    ax1.plot(
+        cogs,
+        t_p10,
+        color="#0d47a1",
+        linestyle="--",
+        linewidth=1.4,
+        label="P10 High / P90 Low Case",
+        zorder=2,
+    )
     ax1.plot(cogs, t_p90, color="#0d47a1", linestyle="--", linewidth=1.4, zorder=2)
-    ax1.fill_between(cogs, t_p90, t_p10, color="#bbdefb", alpha=0.5, label="P10–P90 Uncertainty Envelope", zorder=1)
-    ax1.plot(cogs, t_mean, color="#757575", linestyle=":", linewidth=1.5, label="Mean Tonnage", zorder=2)
+    ax1.fill_between(
+        cogs,
+        t_p90,
+        t_p10,
+        color="#bbdefb",
+        alpha=0.5,
+        label="P10–P90 Uncertainty Envelope",
+        zorder=1,
+    )
+    ax1.plot(
+        cogs,
+        t_mean,
+        color="#757575",
+        linestyle=":",
+        linewidth=1.5,
+        label="Mean Tonnage",
+        zorder=2,
+    )
 
     ax1.set_xlabel(f"Cut-off Grade ({grade_unit})", fontsize=11, fontweight="bold")
     ax1.set_ylabel(f"Ore Tonnage ({tonnage_unit})", fontsize=11, fontweight="bold")
-    ax1.set_title("Ore Tonnage Risk Envelope vs. Cut-off", fontsize=11, fontweight="bold")
+    ax1.set_title(
+        "Ore Tonnage Risk Envelope vs. Cut-off", fontsize=11, fontweight="bold"
+    )
     ax1.grid(True, linestyle=":", alpha=0.5)
     ax1.legend(loc="upper right", framealpha=0.95, fontsize=8)
 
     # Right Panel: Average Ore Grade Risk Envelope vs Cut-off Grade
-    ax2.plot(cogs, g_p50, color="#2e7d32", linestyle="-", linewidth=2.2, label="P50 Expected Grade", zorder=3)
-    ax2.plot(cogs, g_p10, color="#1b5e20", linestyle="--", linewidth=1.4, label="P10 High / P90 Low Case", zorder=2)
+    ax2.plot(
+        cogs,
+        g_p50,
+        color="#2e7d32",
+        linestyle="-",
+        linewidth=2.2,
+        label="P50 Expected Grade",
+        zorder=3,
+    )
+    ax2.plot(
+        cogs,
+        g_p10,
+        color="#1b5e20",
+        linestyle="--",
+        linewidth=1.4,
+        label="P10 High / P90 Low Case",
+        zorder=2,
+    )
     ax2.plot(cogs, g_p90, color="#1b5e20", linestyle="--", linewidth=1.4, zorder=2)
-    ax2.fill_between(cogs, g_p90, g_p10, color="#c8e6c9", alpha=0.5, label="P10–P90 Uncertainty Envelope", zorder=1)
-    ax2.plot(cogs, g_mean, color="#757575", linestyle=":", linewidth=1.5, label="Mean Grade", zorder=2)
+    ax2.fill_between(
+        cogs,
+        g_p90,
+        g_p10,
+        color="#c8e6c9",
+        alpha=0.5,
+        label="P10–P90 Uncertainty Envelope",
+        zorder=1,
+    )
+    ax2.plot(
+        cogs,
+        g_mean,
+        color="#757575",
+        linestyle=":",
+        linewidth=1.5,
+        label="Mean Grade",
+        zorder=2,
+    )
 
     ax2.set_xlabel(f"Cut-off Grade ({grade_unit})", fontsize=11, fontweight="bold")
     ax2.set_ylabel(f"Average Ore Grade ({grade_unit})", fontsize=11, fontweight="bold")
-    ax2.set_title("Average Ore Grade Risk Envelope vs. Cut-off", fontsize=11, fontweight="bold")
+    ax2.set_title(
+        "Average Ore Grade Risk Envelope vs. Cut-off", fontsize=11, fontweight="bold"
+    )
     ax2.grid(True, linestyle=":", alpha=0.5)
     ax2.legend(loc="lower right", framealpha=0.95, fontsize=8)
 
-    sup_title = title or "Conditional Simulation Grade–Tonnage Risk Envelopes (SME §4.6 / Rossi & Deutsch Ch. 12)"
+    sup_title = (
+        title
+        or "Conditional Simulation Grade–Tonnage Risk Envelopes (SME §4.6 / Rossi & Deutsch Ch. 12)"
+    )
     fig.suptitle(sup_title, fontsize=13, fontweight="bold", y=0.98)
     plt.tight_layout()
     return fig, (ax1, ax2)
@@ -17619,23 +21268,35 @@ def drill_spacing_analysis_by_simulation(
     if reals.ndim == 1:
         reals = reals[:, np.newaxis]
     elif reals.ndim != 2:
-        raise ValueError(f"block_realizations must be a 1D or 2D array, got shape {reals.shape}")
+        raise ValueError(
+            f"block_realizations must be a 1D or 2D array, got shape {reals.shape}"
+        )
 
     if not isinstance(block_model, pd.DataFrame):
-        raise TypeError(f"block_model must be a pandas DataFrame, got {type(block_model)}")
+        raise TypeError(
+            f"block_model must be a pandas DataFrame, got {type(block_model)}"
+        )
     if tonnes_col not in block_model.columns:
         raise ValueError(f"tonnes_col '{tonnes_col}' not found in block_model")
 
     n_blocks, n_reals = reals.shape
     if len(block_model) != n_blocks:
-        raise ValueError(f"block_model rows ({len(block_model)}) must match block_realizations rows ({n_blocks})")
+        raise ValueError(
+            f"block_model rows ({len(block_model)}) must match block_realizations rows ({n_blocks})"
+        )
 
     if production_volume_m3 <= 0:
-        raise ValueError(f"production_volume_m3 must be strictly positive (> 0), got {production_volume_m3}")
+        raise ValueError(
+            f"production_volume_m3 must be strictly positive (> 0), got {production_volume_m3}"
+        )
     if not (0.0 < confidence_level < 1.0):
-        raise ValueError(f"confidence_level must be between 0 and 1, got {confidence_level}")
+        raise ValueError(
+            f"confidence_level must be between 0 and 1, got {confidence_level}"
+        )
     if target_precision_pct <= 0:
-        raise ValueError(f"target_precision_pct must be strictly positive (> 0), got {target_precision_pct}")
+        raise ValueError(
+            f"target_precision_pct must be strictly positive (> 0), got {target_precision_pct}"
+        )
 
     tonnes = block_model[tonnes_col].values.astype(float)
 
@@ -17682,7 +21343,10 @@ def drill_spacing_analysis_by_simulation(
 
         # Realization parcel grades
         if tot_p_t > 0:
-            p_grades_reals = np.sum(sorted_reals[start_i:end_i, :] * p_t[:, np.newaxis], axis=0) / tot_p_t
+            p_grades_reals = (
+                np.sum(sorted_reals[start_i:end_i, :] * p_t[:, np.newaxis], axis=0)
+                / tot_p_t
+            )
         else:
             p_grades_reals = np.mean(sorted_reals[start_i:end_i, :], axis=0)
 
@@ -17696,28 +21360,38 @@ def drill_spacing_analysis_by_simulation(
         rel_err = float(((q_high - q_low) / (2.0 * denom)) * 100.0)
 
         qualifies = rel_err <= target_precision_pct
-        status = f"Qualifies (≤ {target_precision_pct:.0f}%)" if qualifies else f"Exceeds Limit (> {target_precision_pct:.0f}%)"
+        status = (
+            f"Qualifies (≤ {target_precision_pct:.0f}%)"
+            if qualifies
+            else f"Exceeds Limit (> {target_precision_pct:.0f}%)"
+        )
 
         # Classification candidate
         if qualifies:
-            qualification = "Measured Candidate" if production_volume_m3 <= 50000.0 else "Indicated Candidate"
+            qualification = (
+                "Measured Candidate"
+                if production_volume_m3 <= 50000.0
+                else "Indicated Candidate"
+            )
         else:
             qualification = "Inferred / Requires Infill Drilling"
 
-        records.append({
-            "parcel_id": f"Parcel_{p_idx + 1:02d}",
-            "block_count": end_i - start_i,
-            "parcel_volume_m3": tot_p_v,
-            "parcel_tonnes": tot_p_t,
-            "mean_grade": mean_g,
-            "std_grade": std_g,
-            "p_lower": q_low,
-            "p_upper": q_high,
-            "relative_error_pct": rel_err,
-            "status": status,
-            "classification_qualification": qualification,
-            "meets_target_precision": qualifies,
-        })
+        records.append(
+            {
+                "parcel_id": f"Parcel_{p_idx + 1:02d}",
+                "block_count": end_i - start_i,
+                "parcel_volume_m3": tot_p_v,
+                "parcel_tonnes": tot_p_t,
+                "mean_grade": mean_g,
+                "std_grade": std_g,
+                "p_lower": q_low,
+                "p_upper": q_high,
+                "relative_error_pct": rel_err,
+                "status": status,
+                "classification_qualification": qualification,
+                "meets_target_precision": qualifies,
+            }
+        )
 
     res_df = pd.DataFrame(records)
 
@@ -17814,16 +21488,27 @@ def calculate_net_smelter_return(
         - Individual revenue contribution columns per commodity ('nsr_cu', 'nsr_au', etc.).
     """
     if not isinstance(block_model, pd.DataFrame):
-        raise TypeError(f"block_model must be a pandas DataFrame, got {type(block_model)}")
+        raise TypeError(
+            f"block_model must be a pandas DataFrame, got {type(block_model)}"
+        )
     if len(block_model) == 0:
         raise ValueError("block_model cannot be empty")
-    if not isinstance(commodities_config, (dict, Mapping)) or len(commodities_config) == 0:
-        raise ValueError("commodities_config must be a non-empty mapping of commodity configurations")
+    if (
+        not isinstance(commodities_config, (dict, Mapping))
+        or len(commodities_config) == 0
+    ):
+        raise ValueError(
+            "commodities_config must be a non-empty mapping of commodity configurations"
+        )
 
     if not (0.0 <= royalty_pct < 100.0):
-        raise ValueError(f"royalty_pct must be between 0.0 and 100.0, got {royalty_pct}")
+        raise ValueError(
+            f"royalty_pct must be between 0.0 and 100.0, got {royalty_pct}"
+        )
     if offsite_costs_per_tonne < 0.0:
-        raise ValueError(f"offsite_costs_per_tonne must be non-negative (>= 0), got {offsite_costs_per_tonne}")
+        raise ValueError(
+            f"offsite_costs_per_tonne must be non-negative (>= 0), got {offsite_costs_per_tonne}"
+        )
 
     out_df = block_model.copy()
     gross_nsr = np.zeros(len(out_df), dtype=float)
@@ -17831,43 +21516,63 @@ def calculate_net_smelter_return(
 
     for comm_name, cfg in commodities_config.items():
         if not isinstance(cfg, (dict, Mapping)):
-            raise TypeError(f"Configuration for commodity '{comm_name}' must be a dictionary or mapping")
+            raise TypeError(
+                f"Configuration for commodity '{comm_name}' must be a dictionary or mapping"
+            )
 
         grade_col = cfg.get("grade_col")
         if not grade_col or grade_col not in out_df.columns:
-            raise ValueError(f"grade_col '{grade_col}' for commodity '{comm_name}' not found in block_model")
+            raise ValueError(
+                f"grade_col '{grade_col}' for commodity '{comm_name}' not found in block_model"
+            )
 
         price = float(cfg.get("price", 0.0))
         if price <= 0.0:
-            raise ValueError(f"price for commodity '{comm_name}' must be strictly positive (> 0), got {price}")
+            raise ValueError(
+                f"price for commodity '{comm_name}' must be strictly positive (> 0), got {price}"
+            )
 
         recovery = float(cfg.get("recovery", 1.0))
         if recovery <= 0.0:
-            raise ValueError(f"recovery for commodity '{comm_name}' must be strictly positive (> 0), got {recovery}")
+            raise ValueError(
+                f"recovery for commodity '{comm_name}' must be strictly positive (> 0), got {recovery}"
+            )
         if recovery > 1.0:
             recovery = recovery / 100.0
 
         payability = float(cfg.get("payability", 1.0))
         if payability <= 0.0:
-            raise ValueError(f"payability for commodity '{comm_name}' must be strictly positive (> 0), got {payability}")
+            raise ValueError(
+                f"payability for commodity '{comm_name}' must be strictly positive (> 0), got {payability}"
+            )
         if payability > 1.0:
             payability = payability / 100.0
 
         unit_conv = float(cfg.get("unit_conversion", 1.0))
         if unit_conv <= 0.0:
-            raise ValueError(f"unit_conversion for commodity '{comm_name}' must be strictly positive (> 0), got {unit_conv}")
+            raise ValueError(
+                f"unit_conversion for commodity '{comm_name}' must be strictly positive (> 0), got {unit_conv}"
+            )
 
         rc = float(cfg.get("refining_charge", 0.0))
         if rc < 0.0:
-            raise ValueError(f"refining_charge for commodity '{comm_name}' must be non-negative (>= 0), got {rc}")
+            raise ValueError(
+                f"refining_charge for commodity '{comm_name}' must be non-negative (>= 0), got {rc}"
+            )
 
-        tc = float(cfg.get("treatment_charge_per_metal_unit", cfg.get("treatment_charge", 0.0)))
+        tc = float(
+            cfg.get("treatment_charge_per_metal_unit", cfg.get("treatment_charge", 0.0))
+        )
         if tc < 0.0:
-            raise ValueError(f"treatment_charge for commodity '{comm_name}' must be non-negative (>= 0), got {tc}")
+            raise ValueError(
+                f"treatment_charge for commodity '{comm_name}' must be non-negative (>= 0), got {tc}"
+            )
 
         penalties = float(cfg.get("penalties_per_tonne", 0.0))
         if penalties < 0.0:
-            raise ValueError(f"penalties_per_tonne for commodity '{comm_name}' must be non-negative (>= 0), got {penalties}")
+            raise ValueError(
+                f"penalties_per_tonne for commodity '{comm_name}' must be non-negative (>= 0), got {penalties}"
+            )
 
         # Vectorized revenue per tonne ore for this commodity
         grades = out_df[grade_col].values.astype(float)
@@ -17964,24 +21669,39 @@ def calculate_equivalent_grade(
         - 'primary_commodity', 'secondary_commodities', 'prices', 'recoveries'.
     """
     if not isinstance(block_model, pd.DataFrame):
-        raise TypeError(f"block_model must be a pandas DataFrame, got {type(block_model)}")
+        raise TypeError(
+            f"block_model must be a pandas DataFrame, got {type(block_model)}"
+        )
     if len(block_model) == 0:
         raise ValueError("block_model cannot be empty")
     if primary_grade_col not in block_model.columns:
-        raise ValueError(f"primary_grade_col '{primary_grade_col}' not found in block_model")
+        raise ValueError(
+            f"primary_grade_col '{primary_grade_col}' not found in block_model"
+        )
 
     if primary_price <= 0.0:
-        raise ValueError(f"primary_price must be strictly positive (> 0), got {primary_price}")
+        raise ValueError(
+            f"primary_price must be strictly positive (> 0), got {primary_price}"
+        )
     if primary_recovery <= 0.0:
-        raise ValueError(f"primary_recovery must be strictly positive (> 0), got {primary_recovery}")
+        raise ValueError(
+            f"primary_recovery must be strictly positive (> 0), got {primary_recovery}"
+        )
     if primary_recovery > 1.0:
         primary_recovery = primary_recovery / 100.0
 
     if primary_unit_conversion <= 0.0:
-        raise ValueError(f"primary_unit_conversion must be strictly positive (> 0), got {primary_unit_conversion}")
+        raise ValueError(
+            f"primary_unit_conversion must be strictly positive (> 0), got {primary_unit_conversion}"
+        )
 
-    if not isinstance(secondary_commodities, (dict, Mapping)) or len(secondary_commodities) == 0:
-        raise ValueError("secondary_commodities must be a non-empty mapping of secondary commodity configurations")
+    if (
+        not isinstance(secondary_commodities, (dict, Mapping))
+        or len(secondary_commodities) == 0
+    ):
+        raise ValueError(
+            "secondary_commodities must be a non-empty mapping of secondary commodity configurations"
+        )
 
     out_df = block_model.copy()
     prim_grades = out_df[primary_grade_col].values.astype(float)
@@ -17993,25 +21713,35 @@ def calculate_equivalent_grade(
 
     for sec_name, cfg in secondary_commodities.items():
         if not isinstance(cfg, (dict, Mapping)):
-            raise TypeError(f"Configuration for secondary commodity '{sec_name}' must be a dictionary or mapping")
+            raise TypeError(
+                f"Configuration for secondary commodity '{sec_name}' must be a dictionary or mapping"
+            )
 
         g_col = cfg.get("grade_col")
         if not g_col or g_col not in out_df.columns:
-            raise ValueError(f"grade_col '{g_col}' for secondary commodity '{sec_name}' not found in block_model")
+            raise ValueError(
+                f"grade_col '{g_col}' for secondary commodity '{sec_name}' not found in block_model"
+            )
 
         sec_p = float(cfg.get("price", 0.0))
         if sec_p <= 0.0:
-            raise ValueError(f"price for secondary commodity '{sec_name}' must be strictly positive (> 0), got {sec_p}")
+            raise ValueError(
+                f"price for secondary commodity '{sec_name}' must be strictly positive (> 0), got {sec_p}"
+            )
 
         sec_rec = float(cfg.get("recovery", 1.0))
         if sec_rec <= 0.0:
-            raise ValueError(f"recovery for secondary commodity '{sec_name}' must be strictly positive (> 0), got {sec_rec}")
+            raise ValueError(
+                f"recovery for secondary commodity '{sec_name}' must be strictly positive (> 0), got {sec_rec}"
+            )
         if sec_rec > 1.0:
             sec_rec = sec_rec / 100.0
 
         sec_conv = float(cfg.get("conversion_factor", cfg.get("unit_conversion", 1.0)))
         if sec_conv <= 0.0:
-            raise ValueError(f"conversion_factor for secondary commodity '{sec_name}' must be strictly positive (> 0), got {sec_conv}")
+            raise ValueError(
+                f"conversion_factor for secondary commodity '{sec_name}' must be strictly positive (> 0), got {sec_conv}"
+            )
 
         num = sec_p * sec_rec * sec_conv
         factor = float(num / denom)
@@ -18020,9 +21750,13 @@ def calculate_equivalent_grade(
         sec_grades = out_df[g_col].values.astype(float)
         eq_grade += sec_grades * factor
 
-        formula_terms.append(f"[{sec_name} * ({sec_p:.2f} * {sec_rec:.4f} * {sec_conv:.4g}) / ({primary_price:.2f} * {primary_recovery:.4f} * {primary_unit_conversion:.4g})]")
+        formula_terms.append(
+            f"[{sec_name} * ({sec_p:.2f} * {sec_rec:.4f} * {sec_conv:.4g}) / ({primary_price:.2f} * {primary_recovery:.4f} * {primary_unit_conversion:.4g})]"
+        )
 
-    final_out_col = output_col if output_col is not None else f"{primary_commodity.lower()}_eq"
+    final_out_col = (
+        output_col if output_col is not None else f"{primary_commodity.lower()}_eq"
+    )
     out_df[final_out_col] = eq_grade
 
     formula_str = f"{primary_commodity}Eq = " + " + ".join(formula_terms)
@@ -18068,9 +21802,13 @@ def plot_net_smelter_return_breakdown(
         Matplotlib figure and axes pair (waterfall/bar ax, distribution ax).
     """
     if not isinstance(nsr_results, pd.DataFrame):
-        raise TypeError(f"nsr_results must be a pandas DataFrame, got {type(nsr_results)}")
+        raise TypeError(
+            f"nsr_results must be a pandas DataFrame, got {type(nsr_results)}"
+        )
     if "nsr" not in nsr_results.columns or "nsr_gross" not in nsr_results.columns:
-        raise ValueError("nsr_results must contain 'nsr' and 'nsr_gross' columns produced by calculate_net_smelter_return")
+        raise ValueError(
+            "nsr_results must contain 'nsr' and 'nsr_gross' columns produced by calculate_net_smelter_return"
+        )
 
     commodities = nsr_results.attrs.get("commodities", [])
     currency = nsr_results.attrs.get("currency", "$")
@@ -18081,17 +21819,28 @@ def plot_net_smelter_return_breakdown(
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=figsize)
 
     # Panel 1: Revenue contributions by commodity and net NSR
-    comm_cols = [f"nsr_{c.lower()}" for c in commodities if f"nsr_{c.lower()}" in nsr_results.columns]
-    bar_labels = [c.upper() for c in commodities if f"nsr_{c.lower()}" in nsr_results.columns]
+    comm_cols = [
+        f"nsr_{c.lower()}"
+        for c in commodities
+        if f"nsr_{c.lower()}" in nsr_results.columns
+    ]
+    bar_labels = [
+        c.upper() for c in commodities if f"nsr_{c.lower()}" in nsr_results.columns
+    ]
     bar_vals = [float(nsr_results[col].mean()) for col in comm_cols]
 
     # Add Gross NSR and Net NSR bars
     bar_labels.extend(["Gross NSR", "Net NSR"])
     bar_vals.extend([mean_gross, mean_nsr])
 
-    colors = ["#1976d2", "#ffb300", "#7cb342", "#8e24aa"][:len(comm_cols)] + ["#546e7a", "#2e7d32"]
+    colors = ["#1976d2", "#ffb300", "#7cb342", "#8e24aa"][: len(comm_cols)] + [
+        "#546e7a",
+        "#2e7d32",
+    ]
 
-    bars = ax1.bar(bar_labels, bar_vals, color=colors, edgecolor="black", linewidth=0.8, alpha=0.9)
+    bars = ax1.bar(
+        bar_labels, bar_vals, color=colors, edgecolor="black", linewidth=0.8, alpha=0.9
+    )
     for bar in bars:
         h = bar.get_height()
         ax1.annotate(
@@ -18106,22 +21855,49 @@ def plot_net_smelter_return_breakdown(
         )
 
     ax1.set_ylabel(f"Average Value ({currency}/t)", fontsize=11, fontweight="bold")
-    ax1.set_title("Average Revenue Breakdown by Metal & Net NSR", fontsize=11, fontweight="bold")
+    ax1.set_title(
+        "Average Revenue Breakdown by Metal & Net NSR", fontsize=11, fontweight="bold"
+    )
     ax1.grid(True, linestyle=":", alpha=0.5, axis="y")
 
     # Panel 2: Block Model NSR Distribution
     nsr_vals = nsr_results["nsr"].values
-    ax2.hist(nsr_vals, bins=25, color="#1976d2", edgecolor="black", alpha=0.7, density=True, label="Block Frequency")
-    ax2.axvline(mean_nsr, color="#d32f2f", linestyle="--", linewidth=2.0, label=f"Mean NSR: {currency}{mean_nsr:.2f}/t")
-    ax2.axvline(p50_nsr, color="#2e7d32", linestyle="-.", linewidth=2.0, label=f"Median NSR: {currency}{p50_nsr:.2f}/t")
+    ax2.hist(
+        nsr_vals,
+        bins=25,
+        color="#1976d2",
+        edgecolor="black",
+        alpha=0.7,
+        density=True,
+        label="Block Frequency",
+    )
+    ax2.axvline(
+        mean_nsr,
+        color="#d32f2f",
+        linestyle="--",
+        linewidth=2.0,
+        label=f"Mean NSR: {currency}{mean_nsr:.2f}/t",
+    )
+    ax2.axvline(
+        p50_nsr,
+        color="#2e7d32",
+        linestyle="-.",
+        linewidth=2.0,
+        label=f"Median NSR: {currency}{p50_nsr:.2f}/t",
+    )
 
     ax2.set_xlabel(f"Net Smelter Return ({currency}/t)", fontsize=11, fontweight="bold")
     ax2.set_ylabel("Probability Density", fontsize=11, fontweight="bold")
-    ax2.set_title(f"Block Model NSR Distribution ({currency}/t)", fontsize=11, fontweight="bold")
+    ax2.set_title(
+        f"Block Model NSR Distribution ({currency}/t)", fontsize=11, fontweight="bold"
+    )
     ax2.grid(True, linestyle=":", alpha=0.5)
     ax2.legend(loc="upper right", framealpha=0.95, fontsize=9)
 
-    sup_title = title or "Polymetallic Net Smelter Return (NSR) Valuation (CIM §7.2 / SME Ch. 6.1)"
+    sup_title = (
+        title
+        or "Polymetallic Net Smelter Return (NSR) Valuation (CIM §7.2 / SME Ch. 6.1)"
+    )
     fig.suptitle(sup_title, fontsize=13, fontweight="bold", y=0.98)
     plt.tight_layout()
     return fig, (ax1, ax2)

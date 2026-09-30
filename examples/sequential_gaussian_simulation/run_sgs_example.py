@@ -36,7 +36,7 @@ from drs_mining.components.estimation import (
     composite_drillhole_intervals,
     apply_grade_capping,
     exploratory_data_analysis,
-    cell_declustering,
+    weighted_cell_declustering,
     plot_cell_declustering_curve,
     normal_score_transform,
     normal_score_back_transform,
@@ -45,8 +45,8 @@ from drs_mining.components.estimation import (
     compute_h_scatter_statistics,
     plot_multigaussian_diagnostics,
     calculate_experimental_semivariogram,
-    fit_variogram_model,
-    plot_variogram_model,
+    fit_1d_variogram_model,
+    plot_1d_variogram_model,
     sequential_gaussian_grid_simulation,
     compute_etype_mtype_maps,
     plot_simulation_realizations_dashboard,
@@ -313,7 +313,7 @@ def main():
     # Collapse composites to 2D collar averages for horizontal 2D conditional simulation
     df_samples = df_comp.groupby(["hole_id", "x", "y"])[["grade", "grade_au"]].mean().reset_index()
 
-    sample_weights, curve_df, opt_size = cell_declustering(
+    sample_weights, curve_df, opt_size = weighted_cell_declustering(
         drillholes=df_samples,
         cell_sizes=np.linspace(20.0, 200.0, 15),
         grade_col="grade",
@@ -364,7 +364,7 @@ def main():
         lag_distance=30.0,
         n_lags=8,
     )
-    fit_nscore = fit_variogram_model(
+    fit_nscore = fit_1d_variogram_model(
         experimental_df=exp_nscore_df,
         model="spherical",
         fix_total_sill=1.0,
@@ -376,7 +376,7 @@ def main():
     print(f"  • Gaussian Score Variogram: Fitted Spherical (nugget={v_nugget:.2f}, sill={v_sill:.2f}, range={v_range:.1f} m, R²={fit_nscore['r2']:.3f})")
 
     if not args.no_plot:
-        fig_score_var, _ = plot_variogram_model(
+        fig_score_var, _ = plot_1d_variogram_model(
             experimental_data=exp_nscore_df,
             fitted_model=fit_nscore,
             grade_unit="N-Score",

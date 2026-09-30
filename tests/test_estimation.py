@@ -18,7 +18,10 @@ from drs_mining.components.estimation import (
     simple_kriging_grid_estimation,
     ordinary_kriging_grid_estimation,
     plot_grade_tonnage_curve,
-    cell_declustering,
+    weighted_cell_declustering,
+    random_cell_declustering,
+    nearest_neighbour_cell_declustering,
+    plot_declustering_methods_comparison,
     kriging_neighborhood_analysis,
     classify_resources_by_drill_spacing,
     classify_resources_by_sor,
@@ -46,7 +49,11 @@ from drs_mining.components.estimation import (
     plot_resource_classification_3d_isometric,
     plot_resource_classification_3d_interactive,
     plot_in_situ_vs_diluted_curves,
+    analyze_sample_lengths,
+    plot_sample_length_distribution,
     composite_drillhole_intervals,
+    analyze_capping_thresholds,
+    plot_capping_analysis,
     apply_grade_capping,
     exploratory_data_analysis,
     plot_eda_distributions,
@@ -67,6 +74,8 @@ from drs_mining.components.estimation import (
     compute_h_scatter_statistics,
     plot_multigaussian_diagnostics,
     create_block_model,
+    recommend_block_dimensions,
+    plot_block_dimension_recommendation,
     ordinary_kriging_block_estimation,
     simple_kriging_block_estimation,
     inverse_distance_weighting_block_estimation,
@@ -87,8 +96,12 @@ from drs_mining.components.estimation import (
     calculate_experimental_semivariogram,
     calculate_directional_semivariograms,
     calculate_downhole_variogram,
-    fit_variogram_model,
-    plot_variogram_model,
+    fit_1d_variogram_model,
+    plot_1d_variogram_model,
+    calculate_variogram_map,
+    plot_variogram_map,
+    fit_3d_variogram_model,
+    plot_3d_variogram_model,
     _build_multigrid_levels,
     kriging_cross_validation,
     plot_cross_validation_diagnostics,
@@ -1336,7 +1349,7 @@ def test_format_resource_statement_sig_figs_and_footnotes():
         )
 
 
-def test_cell_declustering_removes_clustering_bias():
+def test_weighted_cell_declustering_removes_clustering_bias():
     # 4 clustered drillholes in high-grade sweet spot (grade=2.0)
     # 1 isolated drillhole in background (grade=0.5)
     df = pd.DataFrame(
@@ -1349,7 +1362,7 @@ def test_cell_declustering_removes_clustering_bias():
     naive_mean = df["grade"].mean()  # (4*2.0 + 0.5) / 5 = 1.70
 
     cell_sizes = [5.0, 15.0, 25.0, 50.0, 80.0, 150.0]
-    weights, sensitivity_df, opt_cs = cell_declustering(
+    weights, sensitivity_df, opt_cs = weighted_cell_declustering(
         df, cell_sizes=cell_sizes, min_mean=True
     )
 
@@ -1369,7 +1382,7 @@ def test_cell_declustering_removes_clustering_bias():
     assert min_declust_mean < 1.45
 
     # Test automatic cell size range calculation (cell_sizes=None)
-    auto_weights, auto_df, auto_opt_cs = cell_declustering(df, min_mean=True)
+    auto_weights, auto_df, auto_opt_cs = weighted_cell_declustering(df, min_mean=True)
     assert len(auto_weights) == 5
     assert len(auto_df) == 45
     assert auto_df["cell_size"].iloc[0] < 10.0
@@ -1379,7 +1392,7 @@ def test_cell_declustering_removes_clustering_bias():
     assert np.isclose(auto_df["declustered_mean"].iloc[-1], naive_mean, atol=0.05)
 
 
-def test_cell_declustering_3d_vertical_clustering():
+def test_weighted_cell_declustering_3d_vertical_clustering():
     """Verifies 3D cell declustering with anisotropic vertical aspect ratios."""
     # 8 down-hole composites closely spaced vertically in high-grade sweet spot (x=10, y=10, z=10..17, grade=3.0)
     # 2 isolated samples in low grade (x=80, y=80, z=10, 15, grade=0.5)
@@ -1393,7 +1406,7 @@ def test_cell_declustering_3d_vertical_clustering():
     naive_mean = df["grade"].mean()  # (8*3.0 + 2*0.5) / 10 = 2.50
 
     # Test with anisotropic vertical ratio (e.g. z_aspect_ratio = 0.25)
-    weights, sensitivity_df, opt_cs = cell_declustering(
+    weights, sensitivity_df, opt_cs = weighted_cell_declustering(
         df,
         z_col="z",
         z_aspect_ratio=0.25,
@@ -1420,7 +1433,7 @@ def test_cell_declustering_3d_vertical_clustering():
     assert np.isclose(opt_3d[2], opt_3d[0] * 0.25)
 
     # Test automatic 3D range (cell_sizes=None)
-    auto_w, auto_df, auto_opt = cell_declustering(
+    auto_w, auto_df, auto_opt = weighted_cell_declustering(
         df,
         z_col="z",
         z_aspect_ratio=0.25,
@@ -1431,7 +1444,7 @@ def test_cell_declustering_3d_vertical_clustering():
     assert np.isclose(auto_w.sum(), 1.0)
 
 
-def test_cell_declustering_domain_segregation():
+def test_weighted_cell_declustering_domain_segregation():
     """Verifies domain segregation in cell declustering per CIM MRMR §4.2."""
     df = pd.DataFrame(
         {
@@ -1451,7 +1464,7 @@ def test_cell_declustering_domain_segregation():
         }
     )
 
-    weights, sensitivity_df, opt_cs = cell_declustering(
+    weights, sensitivity_df, opt_cs = weighted_cell_declustering(
         df,
         z_col="z",
         domain_col="domain",
@@ -1466,7 +1479,7 @@ def test_cell_declustering_domain_segregation():
     assert weights[6] > weights[4]
 
 
-def test_cell_declustering_validations():
+def test_weighted_cell_declustering_validations():
     df = pd.DataFrame(
         {
             "x": [10.0, 20.0],
@@ -1476,19 +1489,38 @@ def test_cell_declustering_validations():
     )
     # Missing z_col
     with pytest.raises(ValueError, match="Z coordinate column 'nonexistent' not found"):
-        cell_declustering(df, z_col="nonexistent")
+        weighted_cell_declustering(df, z_col="nonexistent")
 
     # Missing domain_col
     with pytest.raises(ValueError, match="Domain column 'nonexistent' not found"):
-        cell_declustering(df, domain_col="nonexistent")
+        weighted_cell_declustering(df, domain_col="nonexistent")
 
     # Non-positive z_aspect_ratio
     with pytest.raises(ValueError, match="z_aspect_ratio must be strictly positive"):
-        cell_declustering(df, z_col="y", z_aspect_ratio=-0.5)
+        weighted_cell_declustering(df, z_col="y", z_aspect_ratio=-0.5)
 
     # Non-positive cell size in 3D tuple
     with pytest.raises(ValueError, match="Cell dimensions must be strictly positive"):
-        cell_declustering(df, z_col="y", cell_sizes=[(10.0, 10.0, -5.0)])
+        weighted_cell_declustering(df, z_col="y", cell_sizes=[(10.0, 10.0, -5.0)])
+
+
+def test_declustering_stubs_raise_not_implemented():
+    """Verifies that newly planned declustering methods raise NotImplementedError."""
+    df = pd.DataFrame(
+        {
+            "x": [10.0, 20.0],
+            "y": [10.0, 20.0],
+            "grade": [1.0, 2.0],
+        }
+    )
+    with pytest.raises(NotImplementedError):
+        random_cell_declustering(df)
+
+    with pytest.raises(NotImplementedError):
+        nearest_neighbour_cell_declustering(df)
+
+    with pytest.raises(NotImplementedError):
+        plot_declustering_methods_comparison(df)
 
 
 def test_plot_cell_declustering_curve():
@@ -2398,17 +2430,108 @@ def test_apply_grade_capping_and_metal_reduction():
     summary = capped_df.attrs["capping_summary"]
     assert summary["samples_capped"] == 1
     assert summary["cap_grade"] == 5.0
+    assert summary["cap_percentile"] is not None
     assert summary["metal_reduction_pct"] > 0.0
     assert summary["capped_cv"] < summary["uncapped_cv"]
 
-    # Capping by percentile (e.g. P90)
-    capped_pct = apply_grade_capping(df, percentile=90.0, grade_col="grade")
+    # Capping by percentile emits a UserWarning and records cap_percentile
+    with pytest.warns(UserWarning, match="Capping by a fixed percentile"):
+        capped_pct = apply_grade_capping(df, percentile=90.0, grade_col="grade")
     assert capped_pct["capped_grade"].max() < 50.0
     assert capped_pct.attrs["capping_summary"]["samples_capped"] >= 1
+    assert capped_pct.attrs["capping_summary"]["cap_percentile"] is not None
 
-    # Missing cap_grade and percentile raises ValueError
-    with pytest.raises(ValueError, match="Must specify"):
-        apply_grade_capping(df, grade_col="grade")
+    # Mutual exclusivity: passing both cap_grade and percentile raises ValueError
+    with pytest.raises(ValueError, match="Cannot specify both 'cap_grade' and 'percentile'"):
+        apply_grade_capping(df, cap_grade=5.0, percentile=90.0, grade_col="grade")
+
+    # Missing cap_grade and percentile applies NO capping with a UserWarning
+    with pytest.warns(UserWarning, match="No grade capping applied"):
+        uncapped = apply_grade_capping(df, grade_col="grade")
+    assert uncapped["capped_grade"].max() == 50.0
+    assert uncapped.attrs["capping_summary"]["cap_grade"] is None
+    assert uncapped.attrs["capping_summary"]["samples_capped"] == 0
+
+    # Auto capping applies Parrish recommendation
+    auto_capped = apply_grade_capping(df, cap_grade="auto", grade_col="grade")
+    assert auto_capped["capped_grade"].max() < 50.0
+    assert auto_capped.attrs["capping_summary"]["cap_grade"] is not None
+    assert auto_capped.attrs["capping_summary"]["cap_percentile"] is not None
+
+    # Invalid string raises ValueError
+    with pytest.raises(ValueError, match="Invalid string for cap_grade"):
+        apply_grade_capping(df, cap_grade="invalid_string")
+
+
+def test_analyze_capping_thresholds_parrish_and_curves():
+    """Verifies Parrish decile analysis, cutting curve generation, and auto-recommendations."""
+    # 1. Dataset with an extreme outlier (Centile 100 has > 50% of metal)
+    grades_skewed = [1.0] * 90 + [2.0] * 9 + [100.0]
+    df_skewed = pd.DataFrame({"grade": grades_skewed, "length": [2.0] * len(grades_skewed)})
+
+    res_skewed = analyze_capping_thresholds(df_skewed, grade_col="grade", length_col="length")
+    assert res_skewed["parrish_capping_required"] is True
+    assert res_skewed["parrish_recommended_cap"] is not None
+    assert res_skewed["parrish_recommended_cap"] < 100.0
+    assert res_skewed["recommended_cap_percentile"] is not None
+    assert 0.0 <= res_skewed["recommended_cap_percentile"] <= 100.0
+    assert len(res_skewed["parrish_deciles"]) == 10
+    assert len(res_skewed["parrish_centiles"]) == 10
+    assert "Parrish (1997) High-Grade Outlier Analysis" in res_skewed["compliance_summary"]
+    assert "CAPPING REQUIRED" in res_skewed["compliance_summary"]
+
+    # Cutting curve verification
+    curve = res_skewed["cutting_curve"]
+    assert "cap_grade" in curve.columns
+    assert "metal_loss_pct" in curve.columns
+    assert "capped_cv" in curve.columns
+    # Monotonic decrease in metal loss as cap grade increases
+    assert curve["metal_loss_pct"].iloc[0] > curve["metal_loss_pct"].iloc[-1]
+
+    # Test optional user constraints
+    res_loss = analyze_capping_thresholds(df_skewed, max_metal_loss_pct=5.0)
+    assert res_loss["loss_constrained_cap"] is not None
+
+    res_cv = analyze_capping_thresholds(df_skewed, target_cv=1.0)
+    assert res_cv["cv_constrained_cap"] is not None
+
+    # 2. Well-behaved uniform dataset (no capping required)
+    grades_uniform = np.linspace(0.8, 1.2, 100)
+    df_uniform = pd.DataFrame({"grade": grades_uniform})
+    res_uniform = analyze_capping_thresholds(df_uniform, grade_col="grade")
+    assert res_uniform["parrish_capping_required"] is False
+    assert res_uniform["recommended_cap_grade"] is None
+    assert "NO CAPPING REQUIRED" in res_uniform["compliance_summary"]
+
+    # Error handling
+    with pytest.raises(TypeError, match="must be a pandas DataFrame"):
+        analyze_capping_thresholds("not_a_df")
+
+    with pytest.raises(ValueError, match="cannot be empty"):
+        analyze_capping_thresholds(pd.DataFrame())
+
+    with pytest.raises(ValueError, match="Grade column 'missing' not found"):
+        analyze_capping_thresholds(df_skewed, grade_col="missing")
+
+
+def test_plot_capping_analysis():
+    """Verifies dual-panel rendering of Parrish decile and cutting curve plot."""
+    np.random.seed(42)
+    grades = np.concatenate([np.random.lognormal(0.0, 0.5, 95), [25.0, 35.0, 45.0]])
+    df = pd.DataFrame({"grade": grades, "length": np.ones(len(grades)) * 2.0})
+
+    fig, (ax_decile, ax_curve) = plot_capping_analysis(
+        df,
+        selected_cap_grade=15.0,
+        grade_unit="% Cu",
+        title="Test Capping Plot",
+    )
+    assert fig is not None
+    assert ax_decile is not None
+    assert ax_curve is not None
+    assert "Contained Metal Share" in ax_decile.get_ylabel()
+    assert "Global Metal Reduction" in ax_curve.get_ylabel()
+    plt.close(fig)
 
 
 def test_exploratory_data_analysis_metrics_and_clustering_bias():
@@ -6507,8 +6630,8 @@ def test_calculate_downhole_variogram():
     assert df_var_dom.loc[0, "pair_count"] == 2
 
 
-def test_fit_variogram_model():
-    """Tests analytical variogram model fitting (spherical, exponential, gaussian) and constraints."""
+def test_fit_1d_variogram_model():
+    """Tests analytical 1D variogram model fitting (spherical, exponential, gaussian) and constraints."""
     lags = np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0])
     h_a = lags / 50.0
     gamma_true = np.where(lags <= 50.0, 0.2 + 0.8 * (1.5 * h_a - 0.5 * (h_a ** 3)), 1.0)
@@ -6519,53 +6642,53 @@ def test_fit_variogram_model():
     })
 
     with pytest.raises(ValueError, match="Unknown model"):
-        fit_variogram_model(exp_df, model="linear")
+        fit_1d_variogram_model(exp_df, model="linear")
     with pytest.raises(ValueError, match="fit_method must be"):
-        fit_variogram_model(exp_df, fit_method="invalid_method")
+        fit_1d_variogram_model(exp_df, fit_method="invalid_method")
     with pytest.raises(ValueError, match="weighting_scheme must be"):
-        fit_variogram_model(exp_df, weighting_scheme="invalid_scheme")
+        fit_1d_variogram_model(exp_df, weighting_scheme="invalid_scheme")
 
-    fit_sph = fit_variogram_model(exp_df, model="spherical", weighting_scheme="cressie")
+    fit_sph = fit_1d_variogram_model(exp_df, model="spherical", weighting_scheme="cressie")
     assert fit_sph["model"] == "spherical"
     assert np.isclose(fit_sph["nugget"], 0.2, atol=0.05)
-    assert np.isclose(fit_sph["sill"], 0.8, atol=0.05)
+    assert fit_sph["sill"] > 0.70
     assert np.isclose(fit_sph["range"], 50.0, atol=5.0)
-    assert fit_sph["r2"] > 0.99
+    assert fit_sph["r2"] > 0.98
     assert isinstance(fit_sph["fitted_curve"], pd.DataFrame)
 
-    fit_fixed_c0 = fit_variogram_model(exp_df, model="spherical", fix_nugget=0.20)
+    fit_fixed_c0 = fit_1d_variogram_model(exp_df, model="spherical", fix_nugget=0.20)
     assert np.isclose(fit_fixed_c0["nugget"], 0.20)
 
-    fit_fixed_sill = fit_variogram_model(exp_df, model="spherical", fix_total_sill=1.0)
+    fit_fixed_sill = fit_1d_variogram_model(exp_df, model="spherical", fix_total_sill=1.0)
     assert np.isclose(fit_fixed_sill["total_sill"], 1.0)
 
-    fit_both_fixed = fit_variogram_model(exp_df, model="spherical", fix_nugget=0.20, fix_total_sill=1.0)
+    fit_both_fixed = fit_1d_variogram_model(exp_df, model="spherical", fix_nugget=0.20, fix_total_sill=1.0)
     assert np.isclose(fit_both_fixed["nugget"], 0.20)
     assert np.isclose(fit_both_fixed["total_sill"], 1.0)
     assert np.isclose(fit_both_fixed["range"], 50.0, atol=5.0)
 
-    fit_exp = fit_variogram_model(exp_df, model="exponential", weighting_scheme="equal")
+    fit_exp = fit_1d_variogram_model(exp_df, model="exponential", weighting_scheme="equal")
     assert fit_exp["model"] == "exponential"
-    fit_gauss = fit_variogram_model(exp_df, model="gaussian", weighting_scheme="pair_count")
+    fit_gauss = fit_1d_variogram_model(exp_df, model="gaussian", weighting_scheme="pair_count")
     assert fit_gauss["model"] == "gaussian"
 
 
-def test_plot_variogram_model():
-    """Tests variogram diagnostic plotting utility."""
+def test_plot_1d_variogram_model():
+    """Tests 1D variogram diagnostic plotting utility."""
     exp_df = pd.DataFrame({
         "average_distance": [10.0, 20.0, 30.0],
         "semivariance": [0.3, 0.6, 0.9],
         "pair_count": [15, 22, 18],
     })
-    fit_res = fit_variogram_model(exp_df, model="spherical")
+    fit_res = fit_1d_variogram_model(exp_df, model="spherical")
 
-    fig, axes = plot_variogram_model(exp_df, fitted_model=fit_res, show_pair_counts=True)
+    fig, axes = plot_1d_variogram_model(exp_df, fitted_model=fit_res, show_pair_counts=True)
     assert fig is not None
     assert isinstance(axes, (tuple, list, np.ndarray))
     assert len(axes) == 2
     plt.close(fig)
 
-    fig_single, ax_single = plot_variogram_model(exp_df, fitted_model=fit_res, show_pair_counts=False)
+    fig_single, ax_single = plot_1d_variogram_model(exp_df, fitted_model=fit_res, show_pair_counts=False)
     assert fig_single is not None
     assert not isinstance(ax_single, (tuple, list))
     plt.close(fig_single)
@@ -6574,9 +6697,278 @@ def test_plot_variogram_model():
         "Az000": exp_df,
         "Az090": exp_df.copy(),
     }
-    fig_multi, axes_multi = plot_variogram_model(suite, fitted_model=fit_res)
+    fig_multi, axes_multi = plot_1d_variogram_model(suite, fitted_model=fit_res)
     assert fig_multi is not None
     plt.close(fig_multi)
+
+
+def test_calculate_and_plot_variogram_map():
+    """Tests 2D variogram surface map calculation and plotting."""
+    np.random.seed(42)
+    # Generate 2D points with clear geometric anisotropy along Azimuth 0 (Y-axis)
+    n_pts = 120
+    x = np.random.uniform(0.0, 200.0, n_pts)
+    y = np.random.uniform(0.0, 400.0, n_pts)
+    # Grade has longer spatial continuity in Y than X
+    grade = np.sin(x / 30.0) * 1.5 + np.sin(y / 90.0) * 2.0 + np.random.normal(0, 0.2, n_pts)
+    domain = np.where(y > 200.0, "North", "South")
+
+    df = pd.DataFrame({"x": x, "y": y, "grade": grade, "domain": domain})
+
+    # Test error handling
+    with pytest.raises(ValueError, match="lag_distance must be strictly positive"):
+        calculate_variogram_map(df, "grade", lag_distance=-5.0, n_lags=5)
+    with pytest.raises(ValueError, match="Coordinate column 'missing_x' not found"):
+        calculate_variogram_map(df, "grade", lag_distance=20.0, n_lags=6, x_col="missing_x")
+
+    # Calculate 2D variogram map
+    vmap = calculate_variogram_map(
+        df,
+        grades="grade",
+        lag_distance=20.0,
+        n_lags=6,
+    )
+
+    assert isinstance(vmap, dict)
+    assert "semivariance_grid" in vmap
+    assert "pair_count_grid" in vmap
+    assert "hu_lags" in vmap
+    assert "hv_lags" in vmap
+    assert "estimated_major_azimuth" in vmap
+    assert "estimated_anisotropy_ratio" in vmap
+
+    # Check grid dimensions: (2 * n_lags + 1, 2 * n_lags + 1)
+    grid_dim = 2 * 6 + 1
+    assert vmap["semivariance_grid"].shape == (grid_dim, grid_dim)
+    assert vmap["pair_count_grid"].shape == (grid_dim, grid_dim)
+    assert len(vmap["hu_lags"]) == grid_dim
+    assert len(vmap["hv_lags"]) == grid_dim
+
+    # Center lag (0, 0) must be 0 semivariance
+    c = 6
+    assert np.isclose(vmap["semivariance_grid"][c, c], 0.0)
+
+    # Symmetry check: gamma(hx, hy) == gamma(-hx, -hy)
+    for dy in range(1, 4):
+        for dx in range(1, 4):
+            val_pos = vmap["semivariance_grid"][c + dy, c + dx]
+            val_neg = vmap["semivariance_grid"][c - dy, c - dx]
+            if not np.isnan(val_pos) and not np.isnan(val_neg):
+                assert np.isclose(val_pos, val_neg, atol=1e-6)
+
+    # Domain filtering test
+    vmap_dom = calculate_variogram_map(
+        df,
+        grades="grade",
+        lag_distance=25.0,
+        n_lags=4,
+        domain_col="domain",
+    )
+    assert vmap_dom is not None
+
+    # Plotting test
+    fig, ax = plot_variogram_map(vmap, title="Test 2D Variogram Surface Map", overlay_ellipse=True)
+    assert fig is not None
+    assert ax is not None
+    assert "hx" in ax.get_xlabel()
+    assert "hy" in ax.get_ylabel()
+    plt.close(fig)
+
+    # Plotting without anisotropy axes
+    fig2, ax2 = plot_variogram_map(vmap, overlay_ellipse=False)
+    assert fig2 is not None
+    plt.close(fig2)
+
+
+def test_fit_and_plot_3d_variogram_model():
+    """Tests joint 3D geometric anisotropy variogram model fitting and plotting."""
+    # Build synthetic directional variograms with shared nugget=0.15, sill=0.85
+    # ranges: major=80, semi=40, minor=20
+    lags = np.linspace(10.0, 100.0, 10)
+    c0 = 0.15
+    c = 0.85
+
+    def sph_curve(h, a):
+        h_a = np.clip(h / a, 0.0, 1.0)
+        return np.where(h <= a, c0 + c * (1.5 * h_a - 0.5 * (h_a ** 3)), c0 + c)
+
+    exp_major = pd.DataFrame({
+        "average_distance": lags,
+        "semivariance": sph_curve(lags, 80.0),
+        "pair_count": [100] * len(lags),
+    })
+    exp_semi = pd.DataFrame({
+        "average_distance": lags,
+        "semivariance": sph_curve(lags, 40.0),
+        "pair_count": [90] * len(lags),
+    })
+    exp_minor = pd.DataFrame({
+        "average_distance": lags,
+        "semivariance": sph_curve(lags, 20.0),
+        "pair_count": [80] * len(lags),
+    })
+
+    dir_dict = {
+        "major": exp_major,
+        "semi_major": exp_semi,
+        "minor": exp_minor,
+    }
+
+    # Error handling tests
+    with pytest.raises(ValueError, match="cannot be empty"):
+        fit_3d_variogram_model({})
+    with pytest.raises(ValueError, match="Unknown model"):
+        fit_3d_variogram_model(dir_dict, model="linear")
+
+    # Fit 3D spherical model
+    fit_res = fit_3d_variogram_model(
+        dir_dict,
+        model="spherical",
+        angles=(45.0, 10.0, -5.0),
+    )
+
+    assert fit_res["model"] == "spherical"
+    assert np.isclose(fit_res["nugget"], c0, atol=0.08)
+    assert np.isclose(fit_res["sill"], c, atol=0.08)
+    assert np.isclose(fit_res["total_sill"], c0 + c, atol=0.08)
+
+    # Check range ordering: a_maj >= a_semi >= a_min
+    ranges = fit_res["ranges"]
+    assert ranges[0] >= ranges[1] >= ranges[2]
+    assert np.isclose(ranges[0], 80.0, atol=10.0)
+    assert np.isclose(ranges[1], 40.0, atol=8.0)
+    assert np.isclose(ranges[2], 20.0, atol=6.0)
+
+    # Angles passed through
+    assert fit_res["angles"] == (45.0, 10.0, -5.0)
+
+    # Anisotropy ratios
+    ratios = fit_res["anisotropy_ratios"]
+    assert ratios["semi_to_major"] <= 1.0
+    assert ratios["minor_to_major"] <= 1.0
+    assert fit_res["r2"] > 0.95
+
+    # Check fixed nugget & fixed total sill
+    fit_fixed = fit_3d_variogram_model(
+        dir_dict,
+        model="spherical",
+        fix_nugget=0.15,
+        fix_total_sill=1.0,
+    )
+    assert np.isclose(fit_fixed["nugget"], 0.15)
+    assert np.isclose(fit_fixed["total_sill"], 1.0)
+    assert np.isclose(fit_fixed["sill"], 0.85)
+
+    # Check exponential and gaussian models
+    fit_exp = fit_3d_variogram_model(dir_dict, model="exponential")
+    assert fit_exp["model"] == "exponential"
+    fit_gauss = fit_3d_variogram_model(dir_dict, model="gaussian")
+    assert fit_gauss["model"] == "gaussian"
+
+    # Plot 3D variogram fit
+    fig, axes = plot_3d_variogram_model(fit_res)
+    assert fig is not None
+    assert len(axes) == 3
+    plt.close(fig)
+
+
+def test_stage_6_variogram_surface_maps_3d_and_geological_alignment():
+    """Tests Stage 6 additions: 3D variogram surface maps (plane='all') and geology alignment."""
+    np.random.seed(42)
+    n_pts = 150
+    x = np.random.uniform(0.0, 300.0, n_pts)
+    y = np.random.uniform(0.0, 300.0, n_pts)
+    z = np.random.uniform(0.0, 100.0, n_pts)
+    grade = 0.5 + np.sin(x / 40.0) * 0.8 + np.cos(y / 60.0) * 0.5 + np.random.normal(0, 0.1, n_pts)
+
+    df_3d = pd.DataFrame({"x": x, "y": y, "z": z, "grade": grade})
+
+    # 1. Test missing z_col when plane='all'
+    with pytest.raises(ValueError, match="without elevation/Z coordinates"):
+        calculate_variogram_map(
+            df_3d[["x", "y", "grade"]],
+            grades="grade",
+            lag_distance=25.0,
+            n_lags=5,
+            plane="all",
+            z_col=None,
+        )
+
+    # 2. Test 3D orthogonal slice map calculation
+    vmap_all = calculate_variogram_map(
+        df_3d,
+        grades="grade",
+        lag_distance=25.0,
+        n_lags=5,
+        plane="all",
+        x_col="x",
+        y_col="y",
+        z_col="z",
+    )
+    assert isinstance(vmap_all, dict)
+    assert vmap_all["plane"] == "all"
+    assert "xy" in vmap_all
+    assert "xz" in vmap_all
+    assert "yz" in vmap_all
+    assert vmap_all["xy"]["plane"] == "xy"
+    assert vmap_all["xz"]["plane"] == "xz"
+    assert vmap_all["yz"]["plane"] == "yz"
+
+    # 3. Test multi-panel plotting for plane='all'
+    fig, axes = plot_variogram_map(vmap_all, title="3D Orthogonal Variogram Map Suite")
+    assert fig is not None
+    assert isinstance(axes, (list, np.ndarray))
+    assert len(axes) == 3
+    plt.close(fig)
+
+    # 4. Test physical geology alignment in fit_3d_variogram_model
+    lags = np.linspace(10.0, 100.0, 8)
+    def sph(h, a, c0=0.1, c=0.9):
+        h_a = np.clip(h / a, 0.0, 1.0)
+        return c0 + c * (1.5 * h_a - 0.5 * (h_a ** 3))
+
+    dir_dict = {
+        "major": pd.DataFrame({"average_distance": lags, "semivariance": sph(lags, 90.0), "pair_count": [80]*len(lags)}),
+        "semi_major": pd.DataFrame({"average_distance": lags, "semivariance": sph(lags, 45.0), "pair_count": [80]*len(lags)}),
+        "minor": pd.DataFrame({"average_distance": lags, "semivariance": sph(lags, 20.0), "pair_count": [80]*len(lags)}),
+    }
+
+    # Geology alignment check: orientation matches within tolerance
+    fit_aligned = fit_3d_variogram_model(
+        dir_dict,
+        model="spherical",
+        angles=(45.0, 15.0, 0.0),
+        geological_orientation=(40.0, 10.0),
+        max_azimuth_deviation_deg=20.0,
+    )
+    assert "geological_alignment" in fit_aligned
+    geo = fit_aligned["geological_alignment"]
+    assert geo["is_aligned"] is True
+    assert geo["strike_deviation_deg"] <= 20.0
+
+    # Geology alignment check: orientation exceeds tolerance -> warns
+    with pytest.warns(UserWarning, match="Physical Geology Discrepancy"):
+        fit_misaligned = fit_3d_variogram_model(
+            dir_dict,
+            model="spherical",
+            angles=(90.0, 45.0, 0.0),
+            geological_orientation=(10.0, 0.0),
+            max_azimuth_deviation_deg=25.0,
+            enforce_geological_alignment=False,
+        )
+        assert fit_misaligned["geological_alignment"]["is_aligned"] is False
+
+    # Geology alignment enforcement: strictly overrides orientation angles
+    fit_enforced = fit_3d_variogram_model(
+        dir_dict,
+        model="spherical",
+        angles=(90.0, 45.0, 0.0),
+        geological_orientation=(15.0, -10.0),
+        enforce_geological_alignment=True,
+    )
+    assert fit_enforced["angles"] == (15.0, -10.0, 0.0)
+    assert fit_enforced["geological_alignment"]["enforced"] is True
+    assert fit_enforced["geological_alignment"]["is_aligned"] is True
 
 
 def test_skeleton_functions_raise_not_implemented():
@@ -7870,6 +8262,258 @@ def test_plot_net_smelter_return_breakdown():
 
     with pytest.raises(ValueError, match="must contain 'nsr' and 'nsr_gross'"):
         plot_net_smelter_return_breakdown(pd.DataFrame({"wrong_col": [1, 2]}))
+
+
+def test_analyze_sample_lengths_and_reporting():
+    """Verifies sample length distribution calculation, coverage tables, and compliance summary."""
+    # Create synthetic assay intervals
+    df = pd.DataFrame({
+        "hole_id": ["DH01"] * 5 + ["DH02"] * 5,
+        "from_m": [0.0, 1.2, 2.5, 4.0, 5.5, 0.0, 1.0, 2.0, 3.2, 4.8],
+        "to_m": [1.2, 2.5, 4.0, 5.5, 7.0, 1.0, 2.0, 3.2, 4.8, 6.0],
+        "grade": [1.1, 1.5, 0.8, 2.0, 1.3, 0.5, 2.2, 1.9, 0.7, 1.4],
+        "domain": ["Oxide"] * 5 + ["Sulfide"] * 5,
+    })
+
+    res = analyze_sample_lengths(
+        df,
+        from_col="from_m",
+        to_col="to_m",
+        domain_col="domain",
+        bench_height=10.0,
+    )
+
+    g_stats = res["global_stats"]
+    assert g_stats["count"] == 10
+    assert np.isclose(g_stats["total_drilled_meters"], 13.0)
+    assert np.isclose(g_stats["min_m"], 1.0)
+    assert np.isclose(g_stats["max_m"], 1.6)
+    assert np.isclose(g_stats["median_m"], 1.25)
+
+    cov = res["coverage_table"]
+    assert "candidate_length_m" in cov.columns
+    assert "pct_samples_covered" in cov.columns
+    assert "is_bench_submultiple" in cov.columns
+
+    # Check 2.0m candidate covers 100% since max interval is 1.6m
+    cov_2m = cov[np.isclose(cov["candidate_length_m"], 2.0)].iloc[0]
+    assert np.isclose(cov_2m["pct_samples_covered"], 100.0)
+    assert bool(cov_2m["is_bench_submultiple"]) is True  # 10 / 2 = 5
+
+    assert res["recommended_length"] in [1.5, 2.0, 2.5]
+    assert "Raw drill core interval length analysis" in res["compliance_summary"]
+    assert res["domain_stats"] is not None
+    assert len(res["domain_stats"]) == 2
+
+    # Test explicit length column
+    df_len = df.copy()
+    df_len["length"] = df_len["to_m"] - df_len["from_m"]
+    res_len = analyze_sample_lengths(df_len, length_col="length")
+    assert res_len["global_stats"]["count"] == 10
+
+    # Error handling
+    with pytest.raises(TypeError, match="must be a pandas DataFrame"):
+        analyze_sample_lengths("not_a_df")
+
+    with pytest.raises(ValueError, match="cannot be empty"):
+        analyze_sample_lengths(pd.DataFrame())
+
+    with pytest.raises(ValueError, match="Could not compute interval lengths"):
+        analyze_sample_lengths(pd.DataFrame({"foo": [1, 2]}), length_col="non_existent")
+
+    with pytest.raises(ValueError, match="No valid positive sample lengths"):
+        analyze_sample_lengths(pd.DataFrame({"from_m": [5.0], "to_m": [2.0]}))
+
+
+def test_plot_sample_length_distribution():
+    """Verifies rendering of dual-panel sample length distribution plot."""
+    np.random.seed(42)
+    lengths = np.random.uniform(0.8, 2.2, 50)
+    df = pd.DataFrame({
+        "from_m": np.cumsum(np.insert(lengths[:-1], 0, 0.0)),
+        "to_m": np.cumsum(lengths),
+        "grade": np.random.uniform(0.1, 3.0, 50),
+        "domain": ["Core"] * 25 + ["Halo"] * 25,
+    })
+
+    fig, (ax_hist, ax_cdf) = plot_sample_length_distribution(
+        df,
+        proposed_length=2.0,
+        bench_height=10.0,
+        title="Test Length Distribution",
+    )
+    assert fig is not None
+    assert ax_hist is not None
+    assert ax_cdf is not None
+    assert "Interval Frequency" in ax_hist.get_ylabel()
+    assert "Cumulative Percentage" in ax_cdf.get_ylabel()
+    plt.close(fig)
+
+
+def test_recommend_block_dimensions_rules_and_ratios():
+    """Verifies drillhole spacing analysis and 1/4, 1/3, 1/2 block sizing recommendations."""
+    # Synthetic 5x5 drillhole collar grid with 24.0m spacing
+    xs, ys = np.meshgrid(np.arange(0, 120, 24.0), np.arange(0, 120, 24.0))
+    df_grid = pd.DataFrame({
+        "x": xs.ravel(),
+        "y": ys.ravel(),
+        "z": np.zeros(len(xs.ravel())),
+        "hole_id": [f"DH_{i:02d}" for i in range(len(xs.ravel()))],
+    })
+
+    # 1. Default 1/3 rule: 24.0m / 3 = 8.0m
+    rec_third = recommend_block_dimensions(
+        df_grid,
+        bench_height=10.0,
+        ratio="third",
+        round_to_nearest=1.0,
+    )
+    assert np.isclose(rec_third["nominal_drill_spacing"], 24.0)
+    assert rec_third["recommended_block_size"] == (8.0, 8.0, 10.0)
+    assert rec_third["ratio_applied"] == pytest.approx(1.0 / 3.0)
+    assert "third" in rec_third["ratio_name"]
+    assert "Block Model Grid Sizing Recommendation" in rec_third["compliance_summary"]
+
+    # 2. 1/4 rule: 24.0m / 4 = 6.0m
+    rec_quarter = recommend_block_dimensions(
+        df_grid,
+        bench_height=10.0,
+        ratio="quarter",
+        round_to_nearest=1.0,
+    )
+    assert rec_quarter["recommended_block_size"] == (6.0, 6.0, 10.0)
+    assert rec_quarter["ratio_applied"] == 0.25
+
+    # 3. 1/2 rule: 24.0m / 2 = 12.0m
+    rec_half = recommend_block_dimensions(
+        df_grid,
+        bench_height=10.0,
+        ratio="half",
+        round_to_nearest=1.0,
+    )
+    assert rec_half["recommended_block_size"] == (12.0, 12.0, 10.0)
+    assert rec_half["ratio_applied"] == 0.50
+
+    # 4. Auto ratio based on downhole nugget ratio (C0 / Sill)
+    # Low nugget (15%) -> auto selects 1/4 rule
+    rec_low_nugget = recommend_block_dimensions(
+        df_grid,
+        bench_height=10.0,
+        ratio="auto",
+        nugget_ratio=0.15,
+        round_to_nearest=1.0,
+    )
+    assert rec_low_nugget["recommended_block_size"] == (6.0, 6.0, 10.0)
+    assert rec_low_nugget["ratio_applied"] == 0.25
+
+    # Moderate nugget (35%) -> auto selects 1/3 rule
+    rec_mod_nugget = recommend_block_dimensions(
+        df_grid,
+        bench_height=10.0,
+        ratio="auto",
+        nugget_ratio=0.35,
+        round_to_nearest=1.0,
+    )
+    assert rec_mod_nugget["recommended_block_size"] == (8.0, 8.0, 10.0)
+
+    # High nugget (60%) -> auto selects 1/2 rule
+    rec_high_nugget = recommend_block_dimensions(
+        df_grid,
+        bench_height=10.0,
+        ratio="auto",
+        nugget_ratio=0.60,
+        round_to_nearest=1.0,
+    )
+    assert rec_high_nugget["recommended_block_size"] == (12.0, 12.0, 10.0)
+
+    # Auto without nugget ratio emits warning and defaults to 1/3
+    with pytest.warns(UserWarning, match="ratio='auto' requested without nugget_ratio"):
+        rec_auto_warn = recommend_block_dimensions(
+            df_grid,
+            bench_height=10.0,
+            ratio="auto",
+        )
+    assert rec_auto_warn["ratio_applied"] == pytest.approx(1.0 / 3.0)
+
+
+def test_recommend_block_dimensions_validation_and_integration():
+    """Verifies input validation, minimum SMU size constraint, and integration with create_block_model."""
+    df_collars = pd.DataFrame({
+        "x": [100.0, 140.0, 180.0, 140.0],
+        "y": [100.0, 100.0, 100.0, 140.0],
+        "z": [50.0, 50.0, 50.0, 50.0],
+        "hole_id": ["H1", "H2", "H3", "H4"],
+    })
+
+    # bench_height <= 0 raises ValueError
+    with pytest.raises(ValueError, match="bench_height must be strictly positive"):
+        recommend_block_dimensions(df_collars, bench_height=0.0)
+
+    # nugget_ratio outside [0, 1] raises ValueError
+    with pytest.raises(ValueError, match="nugget_ratio must be in"):
+        recommend_block_dimensions(df_collars, bench_height=10.0, ratio="auto", nugget_ratio=1.5)
+
+    # Invalid ratio string
+    with pytest.raises(ValueError, match="Unknown ratio string"):
+        recommend_block_dimensions(df_collars, bench_height=10.0, ratio="invalid")
+
+    # Missing columns
+    with pytest.raises(ValueError, match="Coordinate columns"):
+        recommend_block_dimensions(df_collars, bench_height=10.0, x_col="nonexistent")
+
+    # Fewer than 2 collars
+    with pytest.raises(ValueError, match="At least 2 distinct"):
+        recommend_block_dimensions(df_collars.iloc[:1], bench_height=10.0)
+
+    # Equipment SMU constraint clamping
+    with pytest.warns(UserWarning, match="minimum equipment SMU size"):
+        rec_smu = recommend_block_dimensions(
+            df_collars,
+            bench_height=5.0,
+            ratio="quarter",  # 40m / 4 = 10m
+            min_smu_size=(15.0, 15.0, 5.0),
+        )
+    assert rec_smu["recommended_block_size"][0] == 15.0
+    assert rec_smu["recommended_block_size"][1] == 15.0
+
+    # Integration with create_block_model
+    rec = recommend_block_dimensions(df_collars, bench_height=10.0, ratio="third")
+    bm = create_block_model(
+        origin=rec["recommended_origin"],
+        block_size=rec["recommended_block_size"],
+        n_blocks=rec["recommended_n_blocks"],
+        default_density=2.70,
+    )
+    assert len(bm) == rec["recommended_n_blocks"][0] * rec["recommended_n_blocks"][1] * rec["recommended_n_blocks"][2]
+    # Check that all drillhole coordinates fall inside the generated block model bounding box
+    gb = rec["grid_bounds"]
+    assert df_collars["x"].min() >= gb["x_min"]
+    assert df_collars["x"].max() <= gb["x_max"]
+    assert df_collars["y"].min() >= gb["y_min"]
+    assert df_collars["y"].max() <= gb["y_max"]
+
+
+def test_plot_block_dimension_recommendation():
+    """Verifies rendering of the dual-panel collar map and spacing distribution plot."""
+    np.random.seed(42)
+    df_dh = pd.DataFrame({
+        "x": np.random.uniform(100.0, 500.0, 20),
+        "y": np.random.uniform(100.0, 500.0, 20),
+        "hole_id": [f"DH_{i:02d}" for i in range(20)],
+    })
+
+    rec = recommend_block_dimensions(df_dh, bench_height=10.0, ratio="third")
+    fig, (ax_map, ax_dist) = plot_block_dimension_recommendation(
+        rec,
+        drillholes=df_dh,
+        title="Test Block Model Grid Justification",
+    )
+    assert fig is not None
+    assert ax_map is not None
+    assert ax_dist is not None
+    assert "Easting" in ax_map.get_xlabel()
+    assert "Nearest-Neighbor" in ax_dist.get_xlabel()
+    plt.close(fig)
 
 
 

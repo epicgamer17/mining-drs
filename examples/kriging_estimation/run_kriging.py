@@ -34,8 +34,10 @@ from scipy.spatial import ConvexHull, KDTree
 from drs_mining.components.estimation import (
     calculate_experimental_semivariogram,
     calculate_directional_semivariograms,
-    fit_variogram_model,
-    plot_variogram_model,
+    calculate_variogram_map,
+    plot_variogram_map,
+    fit_1d_variogram_model,
+    plot_1d_variogram_model,
     simple_kriging_grid_estimation,
     ordinary_kriging_grid_estimation,
     inverse_distance_weighting,
@@ -46,7 +48,7 @@ from drs_mining.components.estimation import (
     is_within_convex_hull,
     grade_tonnage_table,
     plot_grade_tonnage_curve,
-    cell_declustering,
+    weighted_cell_declustering,
     plot_cell_declustering_curve,
     plot_swath_analysis,
     classify_resources_by_drill_spacing,
@@ -225,7 +227,7 @@ def main():
     )
 
     # 2. Cell Declustering Analysis (SME Handbook Section 4.3 & Deutsch & Journel 1998)
-    declust_weights, declust_df, opt_cell_size = cell_declustering(
+    declust_weights, declust_df, opt_cell_size = weighted_cell_declustering(
         drillholes,
         grade_col="grade",
         x_col="x",
@@ -256,8 +258,20 @@ def main():
     )
     print(f"High-Grade Drilling Bias Removed: {bias_removed_pct:+.1f}%")
 
-    # 3. Exploratory Variogram Analysis & Curve Fitting (SME Handbook §4.3)
-    print("\n--- Exploratory Variography & Model Fitting (SME §4.3) ---")
+    # 3. Exploratory Variogram Analysis & Curve Fitting (SME Handbook §4.3 / Stage 6)
+    print("\n--- Exploratory Variography & Model Fitting (SME §4.3 / Stage 6) ---")
+    # 2D Variogram Surface Map (contour map of variance to find principal axes of continuity)
+    vmap_2d = calculate_variogram_map(
+        coords=samples_xy,
+        grades=sample_grades,
+        lag_distance=60.0,
+        n_lags=6,
+        plane="xy",
+    )
+    print(
+        f"  • Variogram Surface Map (Stage 6.1): Estimated Major Azimuth = {vmap_2d['estimated_major_azimuth']:.1f}°, Anisotropy Ratio = {vmap_2d['estimated_anisotropy_ratio']:.2f}"
+    )
+
     exp_var_df = calculate_experimental_semivariogram(
         coords=samples_xy,
         grades=sample_grades,
@@ -272,7 +286,7 @@ def main():
         n_lags=6,
     )
     if args.fit_variogram:
-        fitted_var = fit_variogram_model(
+        fitted_var = fit_1d_variogram_model(
             experimental_df=exp_var_df,
             model=args.variogram,
             fix_total_sill=float(opt_declust_var) if opt_declust_var > 0 else None,
@@ -291,7 +305,17 @@ def main():
     if not args.no_plot:
         plots_dir = REPO_ROOT / "plots"
         plots_dir.mkdir(parents=True, exist_ok=True)
-        fig_var, _ = plot_variogram_model(
+        fig_vmap, _ = plot_variogram_map(
+            vmap_2d,
+            title="Drillhole 2D Variogram Surface Map (Stage 6.1)",
+            overlay_ellipse=True,
+        )
+        vmap_path = plots_dir / "kriging_variogram_surface_map.png"
+        fig_vmap.savefig(vmap_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_vmap)
+        print(f"Variogram surface map saved to: {vmap_path}")
+
+        fig_var, _ = plot_1d_variogram_model(
             experimental_data=directional_vars,
             fitted_model=fitted_var,
             grade_unit="% Cu",

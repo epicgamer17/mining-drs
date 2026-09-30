@@ -29,7 +29,7 @@ from drs_mining.components.estimation import (
     is_within_convex_hull,
     grade_tonnage_table,
     plot_grade_tonnage_curve,
-    cell_declustering,
+    weighted_cell_declustering,
     plot_cell_declustering_curve,
     plot_swath_analysis,
     classify_resources_by_drill_spacing,
@@ -155,7 +155,7 @@ def main():
     print(f"Total Block Model Tonnage: {len(grid_points) * block_tonnes:,.0f} tonnes.")
 
     # 2. Cell Declustering Analysis (SME Handbook Section 4.3)
-    declust_weights, declust_df, opt_cell_size = cell_declustering(
+    declust_weights, declust_df, opt_cell_size = weighted_cell_declustering(
         drillholes, grade_col="grade", x_col="x", y_col="y", min_mean=True
     )
     opt_declust_mean = float(

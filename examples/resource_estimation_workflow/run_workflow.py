@@ -22,7 +22,11 @@ from drs_mining.components.estimation import (
     analyze_assay_duplicates,
     plot_duplicate_analysis,
     generate_qaqc_compliance_summary,
+    analyze_sample_lengths,
+    plot_sample_length_distribution,
     composite_drillhole_intervals,
+    analyze_capping_thresholds,
+    plot_capping_analysis,
     apply_grade_capping,
     exploratory_data_analysis,
     plot_eda_distributions,
@@ -30,8 +34,14 @@ from drs_mining.components.estimation import (
     plot_contact_profile,
     calculate_downhole_variogram,
     calculate_experimental_semivariogram,
-    fit_variogram_model,
-    plot_variogram_model,
+    calculate_variogram_map,
+    plot_variogram_map,
+    fit_1d_variogram_model,
+    plot_1d_variogram_model,
+    fit_3d_variogram_model,
+    plot_3d_variogram_model,
+    recommend_block_dimensions,
+    plot_block_dimension_recommendation,
     ordinary_kriging_grid_estimation,
     calculate_cut_off_grade,
     classify_mineral_resources,
@@ -44,7 +54,7 @@ from drs_mining.components.estimation import (
     plot_reserve_classification_map,
     reconcile_production_to_reserve,
     plot_production_reconciliation,
-    cell_declustering,
+    weighted_cell_declustering,
     is_within_convex_hull,
     calculate_net_smelter_return,
     calculate_equivalent_grade,
@@ -92,6 +102,7 @@ def generate_synthetic_deposit() -> pd.DataFrame:
                 "domain": domain,
                 "x": col_x,
                 "y": col_y,
+                "z": 500.0 - (depth + to_depth) / 2.0,
                 "dist_to_contact": dist_to_contact,
             })
             depth = to_depth
@@ -230,7 +241,43 @@ def main():
     # -------------------------------------------------------------------------
     print("\n>>> STAGE 1: DATA PREPARATION (Support Effect & Capping)")
 
-    # 1. Down-hole regular compositing to 2.0m with domain boundary constraint
+    # 1. Exploratory sample length analysis to justify compositing support
+    length_analysis = analyze_sample_lengths(
+        raw_df,
+        length_col="length",
+        from_col="from_m",
+        to_col="to_m",
+        domain_col="domain",
+        proposed_lengths=[2.0],
+        bench_height=10.0,
+    )
+    g_stats = length_analysis["global_stats"]
+    p_cov = length_analysis["coverage_table"]
+    recom_l = length_analysis["recommended_length"]
+    cov_2m = p_cov[np.isclose(p_cov["candidate_length_m"], 2.0)].iloc[0]["pct_samples_covered"]
+
+    print(f"  • Analyzed raw drill core intervals: {g_stats['count']} samples, {g_stats['total_drilled_meters']:.1f}m drilled.")
+    print(f"  • Raw interval lengths: range [{g_stats['min_m']:.2f}m, {g_stats['max_m']:.2f}m], median {g_stats['median_m']:.2f}m, mode {g_stats['mode_m']:.2f}m.")
+    print(f"  • Selected 2.0m composite length envelopes {cov_2m:.1f}% of raw intervals without sample splitting.")
+    print(f"  • Bench compatibility: 2.0m is a clean 1/5th sub-multiple of the 10.0m mining bench.")
+
+    if not args.no_plot:
+        fig_len, _ = plot_sample_length_distribution(
+            raw_df,
+            proposed_length=2.0,
+            length_col="length",
+            from_col="from_m",
+            to_col="to_m",
+            domain_col="domain",
+            bench_height=10.0,
+            title="Raw Drill Core Sample Length Distribution & 2.0m Compositing Justification",
+        )
+        len_path = plots_dir / "workflow_sample_length_distribution.png"
+        fig_len.savefig(len_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_len)
+        print(f"  • Sample length distribution chart saved to: {len_path}")
+
+    # 2. Down-hole regular compositing to 2.0m with domain boundary constraint
     comp_df = composite_drillhole_intervals(
         raw_df,
         composite_length=2.0,
@@ -241,15 +288,45 @@ def main():
     print(f"  • Created {len(comp_df)} regular 2.0m composites constrained by geological domain.")
     print(f"  • Discarded terminal remnants: {comp_df.attrs['discarded_remnants_count']}.")
 
-    # 2. Statistical Top-Cutting (Capping) on composites at 99th percentile
+    # 3. High-grade outlier diagnostic & Parrish (1997) Decile Analysis
+    capping_diag = analyze_capping_thresholds(
+        comp_df,
+        grade_col="grade",
+        length_col="length",
+    )
+    p_rules = capping_diag["parrish_rules"]
+    d10_metal = p_rules["rule1_decile10_metal_gt_40pct"]["observed_value"]
+    c100_metal = p_rules["rule2_centile100_metal_gt_10pct"]["observed_value"]
+    rec_cap = capping_diag["recommended_cap_grade"]
+
+    print(f"  • Parrish (1997) Outlier Analysis: Decile 10 metal = {d10_metal:.1f}% (Limit: 40%), Centile 100 metal = {c100_metal:.1f}% (Limit: 10%).")
+    verdict_text = "CAPPING MANDATORY" if capping_diag["parrish_capping_required"] else "NO CAPPING REQUIRED"
+    rec_cap_display = f"{rec_cap:.2f}% Cu" if rec_cap is not None else "None"
+    print(f"  • Statutory Verdict: {verdict_text} (Mathematically recommended cap: {rec_cap_display}).")
+
+    if not args.no_plot:
+        fig_cap, _ = plot_capping_analysis(
+            capping_diag,
+            selected_cap_grade=rec_cap,
+            grade_unit="% Cu",
+            title="High-Grade Outlier Diagnostics & Parrish (1997) Capping Analysis",
+        )
+        cap_path = plots_dir / "workflow_capping_analysis.png"
+        fig_cap.savefig(cap_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_cap)
+        print(f"  • Capping diagnostic chart saved to: {cap_path}")
+
+    # 4. Statistical Top-Cutting (Capping) on composites using "auto" threshold
     capped_df = apply_grade_capping(
         comp_df,
-        percentile=99.0,
+        cap_grade="auto",
         grade_col="grade",
+        length_col="length",
         output_col="capped_grade",
     )
     cap_sum = capped_df.attrs["capping_summary"]
-    print(f"  • Applied grade capping at {cap_sum['cap_grade']:.2f}% Cu (P99 threshold).")
+    cap_disp = f"{cap_sum['cap_grade']:.2f}% Cu" if cap_sum['cap_grade'] is not None else "None (Uncapped)"
+    print(f"  • Applied automatic capping at {cap_disp} (Parrish threshold).")
     print(f"  • Capped samples: {cap_sum['samples_capped']} ({cap_sum['samples_capped_pct']:.1f}%).")
     print(f"  • Total metal reduction: {cap_sum['metal_reduction_pct']:.2f}% (acceptable industry range: 1–5%).")
     print(f"  • CV reduction: {cap_sum['uncapped_cv']:.2f} -> {cap_sum['capped_cv']:.2f}.")
@@ -259,7 +336,7 @@ def main():
     # -------------------------------------------------------------------------
     print("\n>>> STAGE 2: EXPLORATORY DATA ANALYSIS (EDA)")
     # Run cell declustering to compute spatial weights for EDA comparison
-    weights, _, _ = cell_declustering(
+    weights, _, _ = weighted_cell_declustering(
         capped_df,
         grade_col="capped_grade",
     )
@@ -327,6 +404,9 @@ def main():
     # -------------------------------------------------------------------------
     print("\n>>> STAGE 4: SPATIAL CONTINUITY MODELING & INTERPOLATION")
 
+    # -------------------------------------------------------------------------
+    # STAGE 4: SPATIAL CONTINUITY MODELING (STAGE 6: RANGES & ANISOTROPY ELLIPSOID)
+    # -------------------------------------------------------------------------
     # 1. Down-hole variography to isolate true 3D micro-scale nugget effect c0
     dh_var = calculate_downhole_variogram(
         capped_df,
@@ -335,12 +415,12 @@ def main():
         grade_col="capped_grade",
         domain_col="domain",
     )
-    dh_fit = fit_variogram_model(dh_var, model="spherical")
+    dh_fit = fit_1d_variogram_model(dh_var, model="spherical")
     c0_global = float(dh_var.attrs["nugget_estimate"])
     print(f"  • Down-hole Variogram Analysis: Extrapolated 3D Nugget Effect c0 = {c0_global:.3f} (% Cu)^2 (R² = {dh_fit['r2']:.3f}).")
 
     if not args.no_plot:
-        fig_dh_var, _ = plot_variogram_model(
+        fig_dh_var, _ = plot_1d_variogram_model(
             experimental_data=dh_var,
             fitted_model=dh_fit,
             grade_unit="% Cu",
@@ -351,15 +431,104 @@ def main():
         plt.close(fig_dh_var)
         print(f"  • Down-hole variogram plot saved to: {dh_var_path}")
 
-    # 2. Multi-domain Ordinary Kriging: honors Hard Boundary diagnosed in Stage 3
+    # 2. Variogram Surface Maps in 3D Slices (find principal axes of continuity across XY, XZ, YZ)
+    vmap_3d = calculate_variogram_map(
+        capped_df,
+        grades="capped_grade",
+        lag_distance=50.0,
+        n_lags=5,
+        plane="all",
+        domain_col="domain",
+    )
+    print(f"  • 3D Variogram Surface Map Suite:")
+    print(f"    - Horizontal Plan (XY) Major Azimuth : {vmap_3d['xy']['estimated_major_azimuth']:.1f}° (Anisotropy Ratio = {vmap_3d['xy']['estimated_anisotropy_ratio']:.2f})")
+    print(f"    - Vertical E-W (XZ) Apparent Dip     : {vmap_3d['xz']['estimated_major_azimuth']:.1f}° (Anisotropy Ratio = {vmap_3d['xz']['estimated_anisotropy_ratio']:.2f})")
+    print(f"    - Vertical N-S (YZ) Apparent Dip     : {vmap_3d['yz']['estimated_major_azimuth']:.1f}° (Anisotropy Ratio = {vmap_3d['yz']['estimated_anisotropy_ratio']:.2f})")
+
+    if not args.no_plot:
+        fig_vmap_3d, _ = plot_variogram_map(
+            vmap_3d,
+            title="3D Orthogonal Variogram Surface Map Suite (SME §4.3, Leapfrog/Supervisor Equivalent)",
+            overlay_ellipse=True,
+        )
+        vmap_3d_path = plots_dir / "workflow_variogram_surface_maps_3d.png"
+        fig_vmap_3d.savefig(vmap_3d_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_vmap_3d)
+        print(f"  • 3D Variogram surface map suite saved to: {vmap_3d_path}")
+
+    # 3. Physical Structural Geology Alignment & 3D Geometric Anisotropy Fitting
+    # Physical geology: N-S contact strike=0.0°, dip=0.0° measured from acoustic televiewers / oriented core
+    acoustic_televiewer_orientation = (0.0, 0.0)
+    fit_3d = fit_3d_variogram_model(
+        coords=capped_df[["x", "y", "z"]],
+        grades=capped_df["capped_grade"],
+        lag_distance=40.0,
+        n_lags=5,
+        angles=(vmap_3d["xy"]["estimated_major_azimuth"], 0.0, 0.0),
+        geological_orientation=acoustic_televiewer_orientation,
+        enforce_geological_alignment=True,
+        fix_nugget=c0_global,
+        model="spherical",
+    )
+    geo_align = fit_3d["geological_alignment"]
+    print(f"  • Physical Geology Alignment (Acoustic Televiewer / Oriented Core):")
+    print(f"    - Measured Structural Geology: Strike = {geo_align['geological_strike']:.1f}°, Dip = {geo_align['geological_dip']:.1f}°")
+    print(f"    - Empirical Variogram Strike : {geo_align['variogram_strike']:.1f}° (Deviation = {geo_align['strike_deviation_deg']:.1f}°, Aligned={geo_align['is_aligned']})")
+    print(f"  • 3D Geometric Anisotropy Ellipsoid Fit: Major={fit_3d['ranges'][0]:.1f}m, Semi-Major={fit_3d['ranges'][1]:.1f}m, Minor={fit_3d['ranges'][2]:.1f}m (Global R²={fit_3d['r2']:.3f}).")
+
+    if not args.no_plot:
+        fig_3d, _ = plot_3d_variogram_model(
+            fit_3d,
+            grade_unit="% Cu",
+            title="3D Geometric Anisotropy Ellipsoid Model Audit (CIM MRMR §6.8, JORC Table 1)",
+        )
+        fit_3d_path = plots_dir / "workflow_3d_anisotropy_fit.png"
+        fig_3d.savefig(fit_3d_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_3d)
+        print(f"  • 3D Anisotropy ellipsoid audit plot saved to: {fit_3d_path}")
+
+    # 4. Block Model Grid Sizing Justification (1/4 to 1/3 Spacing Rule)
+    block_rec = recommend_block_dimensions(
+        capped_df,
+        bench_height=10.0,
+        x_col="x",
+        y_col="y",
+        hole_id_col="hole_id",
+        ratio="third",
+        round_to_nearest=1.0,
+    )
+    dx, dy, dz = block_rec["recommended_block_size"]
+    x0, y0, z0 = block_rec["recommended_origin"]
+    nx, ny, nz = block_rec["recommended_n_blocks"]
+    nom_spacing = block_rec["nominal_drill_spacing"]
+
+    print(f"  • Drillhole Spacing Analysis: Nominal collar spacing = {nom_spacing:.1f}m (median nearest-neighbor).")
+    print(f"  • Recommended Block Dimensions (dx, dy, dz): ({dx:.1f}m, {dy:.1f}m, {dz:.1f}m) based on 1/3 rule.")
+    print(f"  • Recommended Grid: {nx}x{ny} horizontal blocks (origin=({x0:.1f}, {y0:.1f})).")
+
+    if not args.no_plot:
+        fig_blk, _ = plot_block_dimension_recommendation(
+            block_rec,
+            drillholes=capped_df,
+            x_col="x",
+            y_col="y",
+            hole_id_col="hole_id",
+            title="Drillhole Spacing Analysis & Recommended Block Model Grid Dimensions",
+        )
+        blk_path = plots_dir / "workflow_block_dimension_recommendation.png"
+        fig_blk.savefig(blk_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_blk)
+        print(f"  • Block sizing recommendation plot saved to: {blk_path}")
+
+    # 5. Multi-domain Ordinary Kriging: honors Hard Boundary diagnosed in Stage 3
     dh_all = capped_df.groupby(["hole_id", "domain"])[["x", "y", "capped_grade"]].mean().reset_index()
     samples_xy = dh_all[["x", "y"]].to_numpy()
     sample_grades = dh_all["capped_grade"].to_numpy()
     sample_domains = dh_all["domain"].to_numpy()
 
-    # Target grid covers deposit across both domains
-    grid_x = np.linspace(80.0, 360.0, 30)
-    grid_y = np.linspace(60.0, 340.0, 25)
+    # Target grid derived directly from recommended block model dimensions
+    grid_x = x0 + (np.arange(nx) + 0.5) * dx
+    grid_y = y0 + (np.arange(ny) + 0.5) * dy
     gx, gy = np.meshgrid(grid_x, grid_y)
     grid_pts = np.column_stack([gx.ravel(), gy.ravel()])
     grid_domains = np.where(grid_pts[:, 0] >= 200.0, "PorphyryCore", "SkarnWallRock")
@@ -374,7 +543,7 @@ def main():
             lag_distance=50.0,
             n_lags=4,
         )
-        fit_dom = fit_variogram_model(
+        fit_dom = fit_1d_variogram_model(
             exp_dom,
             model="spherical",
             fix_nugget=min(c0_global * 0.2, float(exp_dom.attrs["sample_variance"]) * 0.3),
@@ -387,6 +556,11 @@ def main():
     print(f"  • Porphyry Core Variogram: Spherical (c0={nugget_dict['PorphyryCore']:.3f}, c={sill_dict['PorphyryCore']:.3f}, a={range_dict['PorphyryCore']:.1f}m)")
     print(f"  • Skarn Wall Rock Variogram: Spherical (c0={nugget_dict['SkarnWallRock']:.3f}, c={sill_dict['SkarnWallRock']:.3f}, a={range_dict['SkarnWallRock']:.1f}m)")
 
+    # Pass fitted 3D anisotropy ellipsoid parameters and downhole nugget into Ordinary Kriging
+    aniso_ranges_2d = (float(fit_3d["ranges"][0]), float(fit_3d["ranges"][1]))
+    aniso_angle_2d = float(fit_3d["angles"][0])
+    sample_hole_ids = dh_all["hole_id"].to_numpy()
+
     ok_estimates, ok_vars = ordinary_kriging_grid_estimation(
         samples_xy=samples_xy,
         sample_grades=sample_grades,
@@ -394,9 +568,14 @@ def main():
         sill=sill_dict,
         range_param=range_dict,
         nugget=nugget_dict,
+        variogram_model=fit_3d["model"],
+        anisotropy_ranges=aniso_ranges_2d,
+        anisotropy_angles=aniso_angle_2d,
         k_neighbors=min(12, len(samples_xy)),
         sample_domains=sample_domains,
         grid_domains=grid_domains,
+        sample_hole_ids=sample_hole_ids,
+        max_per_drillhole=2,
     )
 
     # Cut-Off Grade Determination
@@ -413,10 +592,11 @@ def main():
     print(f"  • Economic Breakeven Cut-Off Grade: {cog:.3f}% Cu.")
 
     # Concession boundary and spatial interpolation audit
-    concession_boundary = [(70.0, 50.0), (370.0, 50.0), (370.0, 350.0), (70.0, 350.0)]
+    gb = block_rec["grid_bounds"]
+    concession_boundary = [(gb["x_min"], gb["y_min"]), (gb["x_max"], gb["y_min"]), (gb["x_max"], gb["y_max"]), (gb["x_min"], gb["y_max"])]
     is_interp = is_within_convex_hull(samples_xy, grid_pts)
 
-    block_tonnes = 5000.0  # 5,000 t per block
+    block_tonnes = float(dx * dy * dz * 2.70)  # Volume * specific gravity (2.70 t/m3)
     block_cats = classify_mineral_resources(
         grid_points=grid_pts,
         samples_xy=samples_xy,

@@ -33,9 +33,13 @@ import pandas as pd
 from drs_mining.components.estimation import (
     calculate_downhole_variogram,
     calculate_experimental_semivariogram,
-    fit_variogram_model,
-    plot_variogram_model,
-    cell_declustering,
+    calculate_variogram_map,
+    plot_variogram_map,
+    fit_1d_variogram_model,
+    plot_1d_variogram_model,
+    fit_3d_variogram_model,
+    plot_3d_variogram_model,
+    weighted_cell_declustering,
     create_block_model,
     ordinary_kriging_block_estimation,
     inverse_distance_weighting_block_estimation,
@@ -192,7 +196,7 @@ def main():
     # -------------------------------------------------------------------------
     print("\n[Step 1b] Running 3D Cell Declustering on Exploration Composites...")
     z_aspect = 0.5
-    declust_weights, declust_summary, opt_cell = cell_declustering(
+    declust_weights, declust_summary, opt_cell = weighted_cell_declustering(
         df_dh,
         grade_col="grade",
         x_col="x",
@@ -238,12 +242,13 @@ def main():
     print(f"  • Deposit in-situ tonnage: {total_tonnes:.2f} Mt @ 2.70 t/m³")
 
     # -------------------------------------------------------------------------
-    # 2b. 3D Down-hole Variogram & Model Fitting (CIM MRMR §5 / SME §4.3)
+    # 2b. 3D Spatial Continuity, Variogram Maps & Anisotropy Modeling (Stage 6)
     # -------------------------------------------------------------------------
-    print("\n[Step 2b] Evaluating 3D Spatial Continuity & Variogram Model Fitting...")
+    print("\n[Step 2b] Evaluating 3D Spatial Continuity & Variogram Model Fitting (Stage 6)...")
     df_dh["from_m"] = 100.0 - df_dh["z"] - 2.5
     df_dh["to_m"] = 100.0 - df_dh["z"] + 2.5
 
+    # 1. Down-hole Variogram for Nugget Isolation (CIM MRMR §5 / SME §4.3)
     dh_var = calculate_downhole_variogram(
         df_dh,
         lag_distance=5.0,
@@ -253,28 +258,50 @@ def main():
     dh_nugget_est = float(dh_var.attrs["nugget_estimate"])
     print(f"  • Down-hole Variogram: Extrapolated 3D Nugget Effect c0 = {dh_nugget_est:.3f} (% Cu)^2")
 
-    exp_3d = calculate_experimental_semivariogram(
+    # 2. 3D Variogram Surface Maps (Orthogonal Slices: XY, XZ, YZ)
+    vmap_3d = calculate_variogram_map(
+        coords=samples_xyz,
+        grades=sample_grades,
+        lag_distance=40.0,
+        n_lags=5,
+        plane="all",
+    )
+    print("  • 3D Variogram Surface Map Suite (Stage 6.1):")
+    print(f"    - Horizontal Plan (XY) Major Azimuth : {vmap_3d['xy']['estimated_major_azimuth']:.1f}° (Anisotropy Ratio = {vmap_3d['xy']['estimated_anisotropy_ratio']:.2f})")
+    print(f"    - Vertical E-W (XZ) Apparent Dip     : {vmap_3d['xz']['estimated_major_azimuth']:.1f}° (Anisotropy Ratio = {vmap_3d['xz']['estimated_anisotropy_ratio']:.2f})")
+    print(f"    - Vertical N-S (YZ) Apparent Dip     : {vmap_3d['yz']['estimated_major_azimuth']:.1f}° (Anisotropy Ratio = {vmap_3d['yz']['estimated_anisotropy_ratio']:.2f})")
+
+    # 3. Physical Structural Geology Alignment & 3D Geometric Anisotropy Fitting (Stage 6.2 & 6.3)
+    # Physical geology: East-West intrusive elongation strike=90.0°, dip=0.0° measured from oriented core / televiewer
+    oriented_core_orientation = (90.0, 0.0)
+    fix_nugget_val = max(0.01, min(dh_nugget_est, float(np.var(sample_grades)) * 0.3))
+    fit_3d = fit_3d_variogram_model(
         coords=samples_xyz,
         grades=sample_grades,
         lag_distance=45.0,
         n_lags=6,
-    )
-    fit_3d = fit_variogram_model(
-        experimental_df=exp_3d,
+        angles=(vmap_3d["xy"]["estimated_major_azimuth"], 0.0, 0.0),
+        geological_orientation=oriented_core_orientation,
+        enforce_geological_alignment=True,
+        fix_nugget=fix_nugget_val,
         model="spherical",
-        fix_nugget=max(0.01, min(dh_nugget_est, float(exp_3d.attrs["sample_variance"]) * 0.3)),
-        weighting_scheme="cressie",
     )
     nugget = float(fit_3d["nugget"])
     sill = float(fit_3d["sill"])
-    range_param = max(65.0, float(fit_3d["range"]))
+    range_maj, range_semi, range_min = fit_3d["ranges"]
+    range_param = range_maj
     total_sill = nugget + sill
-    print(f"  • Fitted 3D Spherical Variogram: c0={nugget:.3f}, c={sill:.3f}, a={range_param:.1f}m (R²={fit_3d['r2']:.3f})")
+
+    geo_align = fit_3d["geological_alignment"]
+    print("  • Physical Geology Alignment (Acoustic Televiewer / Oriented Core - Stage 6.2):")
+    print(f"    - Measured Structural Geology: Strike = {geo_align['geological_strike']:.1f}°, Dip = {geo_align['geological_dip']:.1f}°")
+    print(f"    - Empirical Variogram Strike : {geo_align['variogram_strike']:.1f}° (Deviation = {geo_align['strike_deviation_deg']:.1f}°, Aligned={geo_align['is_aligned']})")
+    print(f"  • 3D Geometric Anisotropy Fit (Stage 6.3): Major={range_maj:.1f}m, Semi-Major={range_semi:.1f}m, Minor={range_min:.1f}m (Global R²={fit_3d['r2']:.3f})")
 
     if not args.no_plot:
-        fig_dh_v, _ = plot_variogram_model(
+        fig_dh_v, _ = plot_1d_variogram_model(
             experimental_data=dh_var,
-            fitted_model=fit_variogram_model(dh_var, model="spherical"),
+            fitted_model=fit_1d_variogram_model(dh_var, model="spherical"),
             grade_unit="% Cu",
             title="3D Deposit Down-Hole Variogram & Nugget Isolation (CIM MRMR §5)",
         )
@@ -283,21 +310,30 @@ def main():
         plt.close(fig_dh_v)
         print(f"  • Down-hole variogram plot saved to: {dh_v_path}")
 
-        fig_3d_v, _ = plot_variogram_model(
-            experimental_data=exp_3d,
-            fitted_model=fit_3d,
-            grade_unit="% Cu",
-            title="3D Deposit Experimental Semivariogram & Fitted Spherical Model",
+        fig_vmap_3d, _ = plot_variogram_map(
+            vmap_3d,
+            title="3D Orthogonal Variogram Surface Map Suite (Stage 6.1)",
+            overlay_ellipse=True,
         )
-        v_3d_path = output_dir / "block_variogram_model.png"
+        vmap_path = output_dir / "block_variogram_surface_maps_3d.png"
+        fig_vmap_3d.savefig(vmap_path, dpi=180, bbox_inches="tight")
+        plt.close(fig_vmap_3d)
+        print(f"  • 3D variogram surface maps saved to: {vmap_path}")
+
+        fig_3d_v, axes_3d = plot_3d_variogram_model(
+            fit_3d,
+            grade_unit="% Cu",
+            title="3D Deposit Directional Variograms & Geometric Anisotropy Model (Stage 6.3)",
+        )
+        v_3d_path = output_dir / "block_3d_variogram_model.png"
         fig_3d_v.savefig(v_3d_path, dpi=180, bbox_inches="tight")
         plt.close(fig_3d_v)
-        print(f"  • 3D variogram model plot saved to: {v_3d_path}")
+        print(f"  • 3D directional variogram model plot saved to: {v_3d_path}")
 
     # -------------------------------------------------------------------------
-    # 3. Perform 3D Ordinary Block Kriging
+    # 3. Perform 3D Ordinary Block Kriging with Geometric Anisotropy
     # -------------------------------------------------------------------------
-    print("\n[Step 3] Running 3D Ordinary Block Kriging with Point Discretization...")
+    print("\n[Step 3] Running 3D Ordinary Block Kriging with Point Discretization & Anisotropy...")
     discretization = (4, 4, 2)  # 32 internal discretization sub-points per SMU
 
     # Best-practice 3D search neighborhood configuration (SME Mining Engineering Handbook §4.5 & CIM MRMR):
@@ -310,12 +346,14 @@ def main():
             sample_grades=sample_grades,
             block_model=block_model,
             sill=sill,
-            range_param=range_param,
+            range_param=range_maj,
             nugget=nugget,
             discretization=discretization,
             variogram_model="spherical",
+            anisotropy_ranges=fit_3d["ranges"],
+            anisotropy_angles=fit_3d["angles"],
             k_neighbors=16,
-            max_radius=110.0,
+            max_radius=max(120.0, range_maj * 1.2),
             min_samples=2,
             max_per_octant=3,
             min_sectors=2,
@@ -434,12 +472,14 @@ def main():
         sample_grades=sample_grades,
         variogram_model="spherical",
         sill=sill,
-        range_param=range_param,
+        range_param=range_maj,
+        anisotropy_ranges=fit_3d["ranges"],
+        anisotropy_angles=fit_3d["angles"],
         nugget=nugget,
         method="ordinary",
         min_neighbors=2,
         max_neighbors=16,
-        search_radius=110.0,
+        search_radius=max(120.0, range_maj * 1.2),
         max_per_drillhole=4,
         sample_hole_ids=df_dh["hole_id"].tolist(),
     )
