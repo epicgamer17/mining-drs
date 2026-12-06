@@ -53,7 +53,7 @@ from functional.utils import (
 
 # Import the custom environment
 import gymnasium as gym
-import drs_mining.rl.environments
+import mining.rl.environments
 
 # Constants
 LEARNING_RATE = 2.5e-4

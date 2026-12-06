@@ -19,18 +19,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import sys
-
-# Ensure repository root is on sys.path for direct execution
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from drs_mining.components.logistics import (
+from mining.components.logistics import (
     truck_haul_capacity,
     truck_cycle_time_breakdown,
 )
@@ -339,13 +333,13 @@ def main():
         "--availability",
         type=float,
         default=0.85,
-        help="Fleet mechanical availability fraction (e.g. 0.85 for 85%)",
+        help="Fleet mechanical availability fraction (e.g. 0.85 for 85%%)",
     )
     parser.add_argument(
         "--operator-efficiency",
         type=float,
         default=0.88,
-        help="Job operational efficiency fraction (e.g. 0.88 for 88%)",
+        help="Job operational efficiency fraction (e.g. 0.88 for 88%%)",
     )
     parser.add_argument(
         "--congestion-factor",

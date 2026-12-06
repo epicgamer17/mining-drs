@@ -1,18 +1,20 @@
 import pytest
+import warnings
 import pandas as pd
 import numpy as np
 import matplotlib
+from scipy.ndimage import gaussian_filter
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from drs_mining.components.estimation import (
+from mining.geostats import (
     polygonal_estimation,
     polygonal_resource_summary,
     format_polygonal_summary,
     grade_tonnage_table,
     plot_polygonal_map,
-    inverse_distance_weighting,
+    inverse_distance_weighting_grid_estimation,
     nearest_neighbor_grid_estimation,
     is_within_convex_hull,
     simple_kriging_grid_estimation,
@@ -32,8 +34,6 @@ from drs_mining.components.estimation import (
     plot_swath_analysis,
     plot_swath_analysis_3axis,
     plot_cell_declustering_curve,
-    calculate_cut_off_grade,
-    cut_off_grade_breakdown,
     convert_resource_to_reserve,
     classify_reserve_status,
     format_reserve_statement,
@@ -85,11 +85,6 @@ from drs_mining.components.estimation import (
     plot_block_model_3d_isometric,
     plot_block_model_3d_interactive,
     plot_block_model_grade_uncertainty,
-    _theoretical_covariance,
-    _solve_ordinary_kriging_system,
-    _clip_and_renormalize_weights,
-    _compute_quadratic_estimation_variance,
-    _filter_neighborhood_sectors,
     compute_anisotropy_rotation_matrix,
     transform_anisotropic_coordinates,
     compute_anisotropic_distance,
@@ -102,7 +97,6 @@ from drs_mining.components.estimation import (
     plot_variogram_map,
     fit_3d_variogram_model,
     plot_3d_variogram_model,
-    _build_multigrid_levels,
     kriging_cross_validation,
     plot_cross_validation_diagnostics,
     compare_model_estimation_methods,
@@ -118,9 +112,26 @@ from drs_mining.components.estimation import (
     compute_simulation_grade_tonnage_envelopes,
     plot_simulation_grade_tonnage_envelopes,
     drill_spacing_analysis_by_simulation,
+    compute_block_dispersion_variance,
+    round_significant_figures,
+)
+from mining.economics import (
+    calculate_cut_off_grade,
+    cut_off_grade_breakdown,
     calculate_net_smelter_return,
     calculate_equivalent_grade,
     plot_net_smelter_return_breakdown,
+)
+from mining.geostats.core import (
+    _theoretical_covariance,
+    _solve_ordinary_kriging_system,
+    _clip_and_renormalize_weights,
+    _compute_quadratic_estimation_variance,
+    _filter_neighborhood_sectors,
+    _build_multigrid_levels,
+    _filter_bench_slice,
+    _validate_orthogonal_views,
+    _find_nearest_slice_coords,
 )
 
 
@@ -304,12 +315,12 @@ def test_plot_polygonal_map(sample_polygons_df):
     plt.close(fig)
 
 
-def test_inverse_distance_weighting_symmetric():
+def test_inverse_distance_weighting_grid_estimation_symmetric():
     samples_xy = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0], [10.0, 10.0]])
     sample_grades = np.array([1.0, 2.0, 3.0, 4.0])
     grid_points = np.array([[5.0, 5.0], [0.0, 0.0], [100.0, 100.0]])
 
-    grades, dists = inverse_distance_weighting(
+    grades, dists = inverse_distance_weighting_grid_estimation(
         samples_xy,
         sample_grades,
         grid_points,
@@ -367,7 +378,7 @@ def test_idw_mask_extrapolation():
     grid_points = np.array([[5.0, 2.0], [5.0, -2.0]])
 
     # Without masking: both points get estimated
-    grades_nomask, _ = inverse_distance_weighting(
+    grades_nomask, _ = inverse_distance_weighting_grid_estimation(
         samples_xy,
         sample_grades,
         grid_points,
@@ -378,7 +389,7 @@ def test_idw_mask_extrapolation():
     assert not np.isnan(grades_nomask[1])
 
     # With masking: outside point gets masked to NaN
-    grades_masked, _ = inverse_distance_weighting(
+    grades_masked, _ = inverse_distance_weighting_grid_estimation(
         samples_xy, sample_grades, grid_points, max_radius=10.0, mask_extrapolation=True
     )
     assert not np.isnan(grades_masked[0])
@@ -3471,7 +3482,7 @@ def test_domain_constrained_estimation_all_methods():
     grid_domains = np.array(["DomainA", "DomainB"])
 
     # 1. Test IDW with domain segregation (no smearing across x=50!)
-    idw_est, _ = inverse_distance_weighting(
+    idw_est, _ = inverse_distance_weighting_grid_estimation(
         samples_xy=samples_xy,
         sample_grades=sample_grades,
         grid_points=grid_points,
@@ -4066,14 +4077,14 @@ def test_idw_and_nn_anisotropy():
     grades = np.array([10.0, 2.0])
 
     # 1. Isotropic IDW: Sample B is closer (25m vs 50m), so grade is closer to 2.0
-    est_iso, _ = inverse_distance_weighting(samples, grades, target, power=2.0)
+    est_iso, _ = inverse_distance_weighting_grid_estimation(samples, grades, target, power=2.0)
     assert est_iso[0] < 5.0
 
     # 2. Anisotropic IDW: Major range 100m (North), Minor range 20m (East)
     # Sample A equivalent distance: 50m
     # Sample B equivalent distance: 25m * (100/20) = 125m
     # Sample A is now much closer in anisotropic metric space!
-    est_aniso, dist_aniso = inverse_distance_weighting(
+    est_aniso, dist_aniso = inverse_distance_weighting_grid_estimation(
         samples,
         grades,
         target,
@@ -4102,7 +4113,7 @@ def test_idw_and_nn_anisotropy():
     grades_dom = np.array([10.0, 2.0, 7.0])
     s_domains = ["Dom1", "Dom1", "Dom2"]
     g_domains = ["Dom1"]
-    est_dom, _ = inverse_distance_weighting(
+    est_dom, _ = inverse_distance_weighting_grid_estimation(
         samples_dom,
         grades_dom,
         target,
@@ -5525,8 +5536,6 @@ def test_plot_resource_classification_orthogonal_slices_validations():
 
 
 def test_compute_block_dispersion_variance():
-    from drs_mining import compute_block_dispersion_variance
-
     # 1. Point support (1, 1, 1): covariance at distance 0 is nugget + sill
     c_point = compute_block_dispersion_variance(
         block_size=(10.0, 10.0, 5.0),
@@ -5551,8 +5560,6 @@ def test_compute_block_dispersion_variance():
 
 
 def test_round_significant_figures():
-    from drs_mining import round_significant_figures
-
     assert round_significant_figures(1234.56, 3) == 1230.0
     assert round_significant_figures(0.0123456, 2) == 0.012
     assert round_significant_figures(0.0, 4) == 0.0
@@ -5562,12 +5569,6 @@ def test_round_significant_figures():
 
 
 def test_visualization_slice_helpers():
-    from drs_mining.components.estimation import (
-        _filter_bench_slice,
-        _validate_orthogonal_views,
-        _find_nearest_slice_coords,
-    )
-
     df = pd.DataFrame(
         {
             "x": [10.0, 20.0, 30.0],
@@ -5894,7 +5895,6 @@ def test_kriging_neighborhood_analysis_instability_warnings():
     # Stable estimation with mu_C <= 0 and SoR <= 1.0 does NOT trigger false alarms
     variances_ok = np.array([0.25])
     mus_neg = np.array([-0.05])
-    import warnings
 
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")
@@ -7671,7 +7671,6 @@ def test_check_simulation_variogram_reproduction_comprehensive():
         # smoothed white noise + random baseline
         noise = rng.normal(0, 1, (10, 10))
         # simple blur
-        from scipy.ndimage import gaussian_filter
         filtered = gaussian_filter(noise, sigma=1.5)
         filtered = (filtered - filtered.mean()) / (filtered.std() + 1e-6)
         reals[:, i] = filtered.ravel()
@@ -7764,8 +7763,6 @@ def test_check_simulation_variogram_reproduction_comprehensive():
 
 def test_plot_simulation_variogram_reproduction():
     """Tests plotting function for variogram reproduction curves."""
-    import matplotlib.pyplot as plt
-
     reals = np.random.default_rng(0).normal(0, 1, (50, 5))
     coords = np.random.default_rng(0).uniform(0, 100, (50, 2))
     df = check_simulation_variogram_reproduction(
@@ -7878,8 +7875,6 @@ def test_compute_simulation_grade_tonnage_envelopes_comprehensive():
 
 def test_plot_simulation_grade_tonnage_envelopes():
     """Tests dual-panel plotting of grade-tonnage risk envelopes."""
-    import matplotlib.pyplot as plt
-
     bm = pd.DataFrame({"tonnes": [1000, 2000, 3000]})
     reals = np.array([[1.0, 1.2], [2.0, 2.2], [3.0, 3.2]])
     df = compute_simulation_grade_tonnage_envelopes(reals, bm, cutoff_grades=[0.5, 1.5, 2.5])
@@ -8236,8 +8231,6 @@ def test_calculate_equivalent_grade_comprehensive():
 
 def test_plot_net_smelter_return_breakdown():
     """Tests dual-panel plotting of NSR breakdown and distribution."""
-    import matplotlib.pyplot as plt
-
     bm = pd.DataFrame({
         "grade_cu": [1.0, 1.5, 2.0],
         "grade_au": [0.5, 0.8, 1.2],

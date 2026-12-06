@@ -15,7 +15,7 @@ Welcome to **Mining-DRS**! Whether you are a mining engineer who has never writt
 
 This is an object-oriented framework for simulating complex supply chains where material flows continuously over time. We specifically focus on mining operations (extraction faces, haulage fleets, stockpiles, and processing plants), but the underlying engine can model any system with continuous flows (like water pipes, electrical grids, or traffic). This library is a Python-based, using concepts similar to PyTorch.
 
-The core engine is published as the [`python-drs`](https://github.com/epicgamer17/python-drs) package. This repository layers mining-specific components (`drs_mining`) and end-to-end examples on top of it, so install both:
+The core engine is published as the [`python-drs`](https://github.com/epicgamer17/python-drs) package. This repository layers mining-specific components (`mining`) and end-to-end examples on top of it, so install both:
 
 ```bash
 pip install python-drs

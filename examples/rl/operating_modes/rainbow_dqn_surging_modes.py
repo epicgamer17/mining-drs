@@ -47,7 +47,7 @@ from networks.noisy_linear import NoisyLinear
 
 # Import the custom environment
 import gymnasium as gym
-import drs_mining.rl.environments
+import mining.rl.environments
 
 # --- Constants ---
 BATCH_SIZE = 128

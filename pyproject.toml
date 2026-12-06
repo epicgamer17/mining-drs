@@ -36,16 +36,16 @@ rl = [
 all = ["mining_drs[rl,dev]"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["drs_mining"]
+packages = ["mining"]
 
 [tool.coverage.run]
-source = ["drs_mining"]
+source = ["mining"]
 omit = [
     "tests/**",
     "examples/**",
     "**/__init__.py",
-    "drs_mining/components/plot.py",
-    "drs_mining/rl/**",
+    "mining/components/plot.py",
+    "mining/rl/**",
 ]
 
 [tool.coverage.report]
@@ -53,6 +53,6 @@ omit = [
     "tests/**",
     "examples/**",
     "**/__init__.py",
-    "drs_mining/components/plot.py",
-    "drs_mining/rl/**",
+    "mining/components/plot.py",
+    "mining/rl/**",
 ]

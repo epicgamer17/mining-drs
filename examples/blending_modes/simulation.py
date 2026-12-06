@@ -1,6 +1,8 @@
 import argparse
+import random
 from typing import Any, Iterator, Mapping, Optional, Sequence
 
+import numpy as np
 import pandas as pd
 
 import drs
@@ -14,12 +16,12 @@ from drs.material import (
     Flow,
     blend_flows,
 )
-from drs_mining.components import (
+from mining.components import (
     OperatingMode,
     MaterialSource,
     autocorrelated_generator,
 )
-from drs_mining.components.plot import (
+from mining.components.plot import (
     plot_single_face_dashboard,
     prepare_history,
     print_transition_log,
@@ -359,9 +361,6 @@ def run_blending_simulation(
     seed: int = 11,
     **kwargs,
 ) -> tuple[drs.SimResult, Optional[pd.DataFrame]]:
-    import random
-    import numpy as np
-
     random.seed(seed)
     np.random.seed(seed)
 

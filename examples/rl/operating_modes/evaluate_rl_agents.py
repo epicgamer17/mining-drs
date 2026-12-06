@@ -8,7 +8,7 @@ import argparse
 # Ensure the root directory is on the path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../..")))
 
-from drs_mining.rl.environments import MiningRLEnv
+from mining.rl.environments import MiningRLEnv
 from dqn_surging_modes import DQN
 from ppo_surging_modes import ActorCritic
 from ppo_lstm_surging_modes import ActorCriticLSTM
@@ -18,7 +18,7 @@ from rainbow_dqn_surging_modes import (
     SUPPORT,
 )
 from functional.action_selection import expected_value
-from drs_mining.components.plot import print_transition_log, prepare_history
+from mining.components.plot import print_transition_log, prepare_history
 
 
 def evaluate_rl_throughput(model, env, seed, device):
@@ -616,7 +616,7 @@ def generate_rl_dashboard(
         plot_dual_axis_step,
         Dashboard,
     )
-    from drs_mining.components.plot import (
+    from mining.components.plot import (
         plot_ore_with_modes,
         plot_mode_distribution,
         plot_normalized_deviation_violin,

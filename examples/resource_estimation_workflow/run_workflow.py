@@ -10,11 +10,12 @@ Demonstrates the complete industry-standard workflow complying with CIM / NI 43-
 
 import argparse
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-from drs_mining.components.estimation import (
+from mining.geostats import (
     analyze_crm_standards,
     plot_crm_control_chart,
     analyze_analytical_blanks,
@@ -56,6 +57,8 @@ from drs_mining.components.estimation import (
     plot_production_reconciliation,
     weighted_cell_declustering,
     is_within_convex_hull,
+)
+from mining.economics import (
     calculate_net_smelter_return,
     calculate_equivalent_grade,
     plot_net_smelter_return_breakdown,

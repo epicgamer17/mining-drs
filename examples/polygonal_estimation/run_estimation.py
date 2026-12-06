@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from drs_mining.components.estimation import (
+from mining.geostats import (
     polygonal_estimation,
     polygonal_resource_summary,
     format_polygonal_summary,

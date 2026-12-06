@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial.distance import cdist
 
-from drs_mining.components.estimation import (
+from mining.geostats import (
     analyze_crm_standards,
     plot_crm_control_chart,
     analyze_analytical_blanks,
@@ -55,12 +55,12 @@ from drs_mining.components.estimation import (
     compute_simulation_grade_tonnage_envelopes,
     plot_simulation_grade_tonnage_envelopes,
     drill_spacing_analysis_by_simulation,
+    simulation_grade_tonnage_uncertainty,
+)
+from mining.economics import (
     calculate_net_smelter_return,
     calculate_equivalent_grade,
     plot_net_smelter_return_breakdown,
-)
-from drs_mining.components.transfer_functions import (
-    simulation_grade_tonnage_uncertainty,
 )
 
 

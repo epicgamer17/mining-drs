@@ -22,7 +22,7 @@ import drs
 from drs import DRSEngine, Telemetry, Processor, Storage
 from drs.material import Flow, blend_flows
 
-from drs_mining.components import (
+from mining.components import (
     OperatingMode,
     MaterialSource,
     autocorrelated_generator,

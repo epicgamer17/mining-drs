@@ -1,7 +1,7 @@
 import pytest
 import drs
-from drs_mining.components import OperatingMode
-from drs_mining.rl.environments.controllers import RL_MineController
+from mining.components import OperatingMode
+from mining.rl.environments.controllers import RL_MineController
 from examples.blending_modes.simulation import (
     create_blending_modes,
     update_campaign_mode,

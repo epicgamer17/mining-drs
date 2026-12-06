@@ -1,6 +1,6 @@
 import pytest
 from drs.material import Entity
-from drs_mining.components import MaterialSource, autocorrelated_generator
+from mining.components import MaterialSource, autocorrelated_generator
 
 
 def test_material_source_with_custom_stream():

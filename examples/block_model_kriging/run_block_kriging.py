@@ -19,18 +19,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import sys
-
-# Ensure repository root is on sys.path for direct script execution
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from drs_mining.components.estimation import (
+from mining.geostats import (
     calculate_downhole_variogram,
     calculate_experimental_semivariogram,
     calculate_variogram_map,
@@ -173,7 +167,7 @@ def main():
     print("3D BLOCK MODEL ESTIMATION & SUPPORT EFFECT DEMONSTRATOR")
     print("=" * 80)
 
-    output_dir = REPO_ROOT / "plots"
+    output_dir = Path("plots")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # -------------------------------------------------------------------------

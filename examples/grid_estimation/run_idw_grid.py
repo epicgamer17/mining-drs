@@ -17,14 +17,15 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+
 import matplotlib.pyplot as plt
 from matplotlib.path import Path as MplPath
 import numpy as np
 import pandas as pd
 
 from scipy.spatial import ConvexHull, KDTree
-from drs_mining.components.estimation import (
-    inverse_distance_weighting,
+from mining.geostats import (
+    inverse_distance_weighting_grid_estimation,
     nearest_neighbor_grid_estimation,
     is_within_convex_hull,
     grade_tonnage_table,
@@ -186,19 +187,19 @@ def main():
 
     # 5. Run Estimator 2: IDW² (Standard Mining Default)
     print(f"[2/4] Running IDW² (power=2.0, k=8)...")
-    idw2_grades, _ = inverse_distance_weighting(
+    idw2_grades, _ = inverse_distance_weighting_grid_estimation(
         samples_xy, sample_grades, grid_points, power=2.0, k_neighbors=8, max_radius=args.max_radius
     )
 
     # 5. Run Estimator 3: IDW¹ (Smooth Moving Average)
     print(f"[3/4] Running IDW¹ (power=1.0, k=12)...")
-    idw1_grades, _ = inverse_distance_weighting(
+    idw1_grades, _ = inverse_distance_weighting_grid_estimation(
         samples_xy, sample_grades, grid_points, power=1.0, k_neighbors=12, max_radius=args.max_radius
     )
 
     # 6. Run Estimator 4: IDW² (Strict Interpolation Only, Mask Extrapolation)
     print(f"[4/4] Running IDW² with Extrapolation Masked (Strict Interpolation)...")
-    idw2_strict, _ = inverse_distance_weighting(
+    idw2_strict, _ = inverse_distance_weighting_grid_estimation(
         samples_xy, sample_grades, grid_points, power=2.0, k_neighbors=8, max_radius=args.max_radius, mask_extrapolation=True
     )
 

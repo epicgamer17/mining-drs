@@ -1,5 +1,5 @@
 import pytest
-from drs_mining.components import Flow, Entity, blend_flows, split_flow
+from mining.components import Flow, Entity, blend_flows, split_flow
 
 
 def test_flow_creation_and_attributes():

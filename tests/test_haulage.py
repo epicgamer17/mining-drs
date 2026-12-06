@@ -1,5 +1,10 @@
 import pytest
-from drs_mining.components import truck_haul_capacity, truck_cycle_time_breakdown
+from mining.components import (
+    truck_haul_capacity,
+    truck_cycle_time_breakdown,
+    truck_travel_time,
+    truck_cycle_time,
+)
 
 
 def test_truck_haul_capacity_calculations():
@@ -191,8 +196,6 @@ def test_truck_haulage_validation():
 
 def test_truck_travel_and_cycle_time():
     """Verifies standalone truck_travel_time and truck_cycle_time calculations."""
-    from drs_mining.components import truck_travel_time, truck_cycle_time
-
     # 1. Travel time calculation
     haul, ret, tot = truck_travel_time(
         distance_km=2.0,

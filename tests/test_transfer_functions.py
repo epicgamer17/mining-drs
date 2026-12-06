@@ -7,10 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from drs_mining.components.transfer_functions import (
+from mining.geostats.transfer_functions import (
     simulation_grade_tonnage_uncertainty,
 )
-from drs_mining.components.estimation import (
+from mining.geostats import (
     plot_grade_tonnage_curve,
     grade_tonnage_table,
 )

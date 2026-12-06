@@ -18,12 +18,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import sys
-
-# Ensure repository root is on sys.path for direct script execution
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 import matplotlib.pyplot as plt
 from matplotlib.path import Path as MplPath
@@ -31,7 +25,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import ConvexHull, KDTree
 
-from drs_mining.components.estimation import (
+from mining.geostats import (
     calculate_experimental_semivariogram,
     calculate_directional_semivariograms,
     calculate_variogram_map,
@@ -40,7 +34,7 @@ from drs_mining.components.estimation import (
     plot_1d_variogram_model,
     simple_kriging_grid_estimation,
     ordinary_kriging_grid_estimation,
-    inverse_distance_weighting,
+    inverse_distance_weighting_grid_estimation,
     nearest_neighbor_grid_estimation,
     kriging_cross_validation,
     plot_cross_validation_diagnostics,
@@ -187,7 +181,7 @@ def main():
     parser.add_argument(
         "--save-plot",
         type=str,
-        default=str(REPO_ROOT / "plots" / "kriging_estimation_comparison.png"),
+        default="plots/kriging_estimation_comparison.png",
         help="Output image path for multi-panel comparison figure",
     )
     parser.add_argument(
@@ -303,7 +297,7 @@ def main():
         print(f"User-specified Variogram: c0={args.nugget:.3f}, c={args.sill:.3f}, a={args.range:.1f}m")
 
     if not args.no_plot:
-        plots_dir = REPO_ROOT / "plots"
+        plots_dir = Path(args.save_plot).parent
         plots_dir.mkdir(parents=True, exist_ok=True)
         fig_vmap, _ = plot_variogram_map(
             vmap_2d,
@@ -391,7 +385,7 @@ def main():
 
     # 7. Estimator 4: Inverse Distance Squared (IDW^2) - Benchmark
     print(f"[4/5] Running Inverse Distance Squared (IDW^2, power=2.0)...")
-    idw_grades, _ = inverse_distance_weighting(
+    idw_grades, _ = inverse_distance_weighting_grid_estimation(
         samples_xy,
         sample_grades,
         grid_points,
